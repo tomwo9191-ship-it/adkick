@@ -14,3 +14,7 @@ wp.pl,money.pl,o2.pl,pudelek.pl,abczdrowie.pl,dobreprogramy.pl,parenting.pl,foto
 wp.pl,money.pl,o2.pl,pudelek.pl,abczdrowie.pl,dobreprogramy.pl,parenting.pl,fotoblogia.pl,kafeteria.pl,polygamia.pl,gadzetomania.pl,autokult.pl##li:has(> .wp-footer-tab-sponsor)
 ! --- TVN24: puste ramki reklamowe (custom element <ad-placeholder>) zostawiały białe pasy
 tvn24.pl,tvn.pl##ad-placeholder
+! --- Ringier Axel Springer (Onet i in.): wyskakujące okna Piano (oferty Premium, newslettery) + odblokowanie przewijania
+onet.pl,businessinsider.com.pl,newsweek.pl,forbes.pl,komputerswiat.pl,auto-swiat.pl,fakt.pl,plejada.pl,noizz.pl,medonet.pl,ofeminin.pl,przegladsportowy.pl##.tp-modal
+onet.pl,businessinsider.com.pl,newsweek.pl,forbes.pl,komputerswiat.pl,auto-swiat.pl,fakt.pl,plejada.pl,noizz.pl,medonet.pl,ofeminin.pl,przegladsportowy.pl##.tp-backdrop
+onet.pl,businessinsider.com.pl,newsweek.pl,forbes.pl,komputerswiat.pl,auto-swiat.pl,fakt.pl,plejada.pl,noizz.pl,medonet.pl,ofeminin.pl,przegladsportowy.pl##body.tp-modal-open:style(overflow: auto !important)
