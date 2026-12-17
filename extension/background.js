@@ -34,7 +34,7 @@ const isPaused = async (host) => {
 const PAUSE_BASE = 1000; // id reguł dynamicznych pauzy
 const syncPauseRules = async () => {
   const s = await loadState();
-  const old = (await dnr.getDynamicRules()).filter((r) => r.id >= PAUSE_BASE).map((r) => r.id);
+  const old = (await dnr.getDynamicRules()).filter((r) => r.id >= PAUSE_BASE && r.id < REGEX_BASE).map((r) => r.id);
   const add = [...s.paused].map((h, i) => ({
     id: PAUSE_BASE + i,
     priority: 100000,
@@ -43,6 +43,41 @@ const syncPauseRules = async () => {
   }));
   if (!old.length && !add.length) return; // nic do zmiany – nie dotykamy reguł
   await dnr.updateDynamicRules({ removeRuleIds: old, addRules: add });
+};
+// Reguły z wyrażeniami regularnymi (z list uBOL): dodawane dynamicznie, każda sprawdzona przez Chrome –
+// niepoprawna statyczna reguła regex uniemożliwiłaby wczytanie całej wtyczki.
+const REGEX_BASE = 500000;
+const syncRegexRules = async () => {
+  const s = await loadState();
+  const cur = (await dnr.getDynamicRules()).filter((r) => r.id >= REGEX_BASE).map((r) => r.id);
+  const stamp = await fetch(chrome.runtime.getURL("build-stamp.json"), { cache: "no-store" }).then((r) => r.json()).catch(() => null);
+  const ver = (stamp && stamp.version) || "?";
+  const { regexVer } = await chrome.storage.local.get({ regexVer: "" });
+  if (s.off) {
+    if (cur.length) await dnr.updateDynamicRules({ removeRuleIds: cur });
+    await chrome.storage.local.set({ regexVer: "" });
+    return;
+  }
+  if (cur.length && regexVer === ver) return; // już dodane dla tej wersji
+  const files = await fetch(chrome.runtime.getURL("rulesets/regex/index.json")).then((r) => r.json()).catch(() => []);
+  const add = [];
+  for (const f of files) {
+    const rules = await fetch(chrome.runtime.getURL(f)).then((r) => r.json()).catch(() => []);
+    for (const r of rules) {
+      if (add.length >= 900) break; // limit Chrome: 1000 dynamicznych reguł regex
+      try {
+        const ok = !dnr.isRegexSupported || (await dnr.isRegexSupported({ regex: r.condition.regexFilter, isCaseSensitive: !!r.condition.isUrlFilterCaseSensitive })).isSupported;
+        if (ok) add.push({ ...r, id: REGEX_BASE + add.length });
+      } catch (_) {}
+    }
+  }
+  try {
+    await dnr.updateDynamicRules({ removeRuleIds: cur, addRules: add });
+  } catch (_) { // awaryjnie pojedynczo (pomija tylko te, których przeglądarka nie przyjmie)
+    await dnr.updateDynamicRules({ removeRuleIds: cur }).catch(() => {});
+    for (const r of add) await dnr.updateDynamicRules({ addRules: [r] }).catch(() => {});
+  }
+  await chrome.storage.local.set({ regexVer: ver });
 };
 const saveState = async () => {
   const s = await loadState();
@@ -96,9 +131,23 @@ const remember = async (host, css) => {
     await chrome.storage.local.set({ cidx: idx, [k]: css });
   } catch (_) {}
 };
+// Ogólne reguły, które zadziałały na tej stronie – przy następnej wizycie stosowane od pierwszej klatki
+const rememberGen = async (host, sels) => {
+  try {
+    const k = "g:" + host;
+    const { [k]: old = "" } = await chrome.storage.local.get(k);
+    const have = new Set(old ? old.split("\n") : []);
+    let added = false;
+    for (const s of sels) { const line = s + "{display:none!important}"; if (!have.has(line)) { have.add(line); added = true; } }
+    if (!added) return;
+    const css = [...have].join("\n");
+    if (css.length > 60000) return; // strony z ogromną liczbą reguł – bez pamięci
+    await chrome.storage.local.set({ [k]: css });
+  } catch (_) {}
+};
 const forgetAll = async () => {
   const { cidx = [] } = await chrome.storage.local.get("cidx");
-  await chrome.storage.local.remove([...cidx.map((h) => "c:" + h), "cidx"]);
+  await chrome.storage.local.remove([...cidx.map((h) => "c:" + h), ...cidx.map((h) => "g:" + h), "cidx"]);
 };
 
 const onInit = async (msg, sender) => {
@@ -132,6 +181,7 @@ const onGeneric = async (msg, sender) => {
     }
   }
   if (!sel.length) return { n: 0 };
+  rememberGen(String(msg.host || ""), sel);
   return { n: sel.length, css: await inject(sender, rule(sel)) };
 };
 
@@ -174,6 +224,7 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
         s.off = !!msg.on;
         await saveState();
         await dnr.updateEnabledRulesets(s.off ? { disableRulesetIds: RULESETS } : { enableRulesetIds: RULESETS });
+        await syncRegexRules().catch(() => {});
         await forgetAll();
         return status(msg.host);
       })());
@@ -203,6 +254,7 @@ const selfHeal = async () => {
     if (missing.length) await dnr.updateEnabledRulesets({ enableRulesetIds: missing }).catch(() => {});
   }
   await syncPauseRules().catch(() => {});
+  await syncRegexRules().catch(() => {});
 };
 const setup = async (reason) => {
   // Licznik zablokowanych zapytań na ikonie (liczy Chrome, bez podglądania ruchu przez wtyczkę)

@@ -12,3 +12,5 @@ wp.pl,money.pl,o2.pl,pudelek.pl,abczdrowie.pl,dobreprogramy.pl,parenting.pl,foto
 wp.pl,money.pl,o2.pl,pudelek.pl,abczdrowie.pl,dobreprogramy.pl,parenting.pl,fotoblogia.pl,kafeteria.pl,polygamia.pl,gadzetomania.pl,autokult.pl##.wp-bg-layer-inner > *
 ! --- WP: linki sponsorowane w stopce (etykieta "REKLAMA")
 wp.pl,money.pl,o2.pl,pudelek.pl,abczdrowie.pl,dobreprogramy.pl,parenting.pl,fotoblogia.pl,kafeteria.pl,polygamia.pl,gadzetomania.pl,autokult.pl##li:has(> .wp-footer-tab-sponsor)
+! --- TVN24: puste ramki reklamowe (custom element <ad-placeholder>) zostawiały białe pasy
+tvn24.pl,tvn.pl##ad-placeholder

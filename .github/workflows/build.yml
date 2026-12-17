@@ -5,6 +5,7 @@ name: Budowa i publikacja
 on:
   schedule:
     - cron: "17 */6 * * *"
+    - cron: "17 5 * * *"
   push:
     branches: [main]
   workflow_dispatch:
@@ -42,11 +43,26 @@ jobs:
           if curl -fsSL "$PAGES/czysty-odtwarzacz-chrome.zip" -o prev.zip; then unzip -q -o prev.zip -d dist/chrome || true; fi
           rm -f dist/chrome/build-stamp.json prev.zip
 
-      - name: Budowa (listy filtrów → reguły, scriptlety, wersja Firefox)
+      - name: Budowa (reguły uBOL, scriptlety uBO, kosmetyka, wersja Firefox)
         working-directory: build
         env:
           FF_UPDATE_URL: ${{ env.PAGES }}/firefox/updates.json
+          GITHUB_TOKEN: ${{ github.token }}
         run: node update.mjs --force && tail -n 3 update.log
+
+      - name: Test wtyczki w Chrome (bramka – zepsuta wersja nie zostanie opublikowana)
+        run: google-chrome --version && node build/ci-test.mjs gate dist/chrome
+
+      - name: Porównanie z uBlock Origin Lite na wielu stronach (raz dziennie i na żądanie)
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '17 5 * * *')
+        continue-on-error: true
+        timeout-minutes: 30
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          URL=$(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com/repos/uBlockOrigin/uBOL-home/releases/latest | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).assets.find(a=>/chromium\.zip$/.test(a.name)).browser_download_url))")
+          curl -fsSL "$URL" -o /tmp/ubol.zip && mkdir -p /tmp/ubol && unzip -q /tmp/ubol.zip -d /tmp/ubol
+          node build/ci-test.mjs compare dist/chrome /tmp/ubol build/test-sites.txt test-report.json
 
       - name: Podpis dla Firefoksa (gdy ustawione sekrety AMO_JWT_ISSUER / AMO_JWT_SECRET)
         id: ff
@@ -83,6 +99,9 @@ jobs:
             curl -fsSL "$PAGES/firefox/czysty-odtwarzacz-$OLD.xpi" -o "site/firefox/czysty-odtwarzacz-$OLD.xpi" || true
             curl -fsSL "$PAGES/czysty-odtwarzacz-firefox.xpi" -o site/czysty-odtwarzacz-firefox.xpi || true
           fi
+          # wyniki testów: nowe (gdy porównanie było w tym przebiegu) albo poprzednie z GitHub Pages
+          if [ -f test-report.json ]; then cp test-report.json site/test-report.json; else curl -fsSL "$PAGES/test-report.json" -o site/test-report.json || true; fi
+          if [ -s site/test-report.json ]; then node build/report-html.mjs site/test-report.json site/testy.html || true; fi
           touch site/.nojekyll
           ls -la site
 

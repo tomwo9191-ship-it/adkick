@@ -25,19 +25,19 @@ const SOURCES = {
   easylist: ["https://easylist.to/easylist/easylist.txt"],
   easyprivacy: ["https://easylist.to/easylist/easyprivacy.txt"],
   // polskie filtry + uzupełnienie dla uBlock Origin (scriptlety i reguły proceduralne, m.in. dla WP/Onetu)
-  polish: ["https://raw.githubusercontent.com/MajkiIT/polish-ads-filter/master/polish-adblock-filters/adblock.txt",
-    "https://raw.githubusercontent.com/MajkiIT/polish-ads-filter/master/polish-adblock-filters/adblock_ublock.txt"],
+  // (adblock.txt dołącza przez !#include uzupełnienia: adblock_suplement.txt i adblock_ublock.txt)
+  polish: ["https://raw.githubusercontent.com/MajkiIT/polish-ads-filter/master/polish-adblock-filters/adblock.txt"],
   // filtry uBO + "quick fixes" (tam najszybciej trafiają poprawki na nowe sztuczki YouTube)
   // + "unbreak": wyjątki naprawiające strony zepsute przez inne listy
   ubo: ["https://ublockorigin.github.io/uAssets/filters/filters.txt", "https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt",
-    "https://ublockorigin.github.io/uAssets/filters/unbreak.txt"],
+    "https://ublockorigin.github.io/uAssets/filters/unbreak.txt", "https://ublockorigin.github.io/uAssets/filters/privacy.txt"],
 };
 const MIN_KB = { easylist: 500, easyprivacy: 500, polish: 100, ubo: 150 };
 // Pliki wtyczki tworzone przez build.mjs
 const OUTPUTS = ["rulesets/index.json",
   "generic.css", "generic-index.json", "cosmetic-hosts.json", "cosmetic-except.json", "cosmetic-proc.json", "yt-rules.js",
   "lib/extended-css.js", "scriptlets/registry.json"];
-const DIRS = ["scriptlets", "rulesets"]; // całe katalogi podmieniane w komplecie
+const DIRS = ["scriptlets", "rulesets", "web_accessible_resources"]; // całe katalogi podmieniane w komplecie
 const MAX_RULES = 300000; // limit Chrome dla reguł statycznych z zapasem
 
 const log = (...a) => {
@@ -63,6 +63,45 @@ const get = async (url) => {
   return null;
 };
 
+// Listy uBO i polskie filtry składają się z wielu plików (!#include) i mają warunki (!#if env_chromium …).
+// Rozwijamy je tak jak uBlock Origin Lite dla Chrome – inaczej brakowało ponad 1 MB reguł (lata 2020–2026).
+const PREPROC = { env_chromium: true, env_mv3: true, ext_ublock: true, ext_ubol: true, cap_user_stylesheet: true,
+  cap_html_filtering: false, env_mobile: false, env_firefox: false, env_safari: false, env_edge: false, adguard: false, ext_abp: false };
+const evalCond = (expr) => {
+  const toks = expr.match(/!|&&|\|\||\(|\)|[\w-]+/g) || [];
+  let i = 0;
+  const prim = () => {
+    const t = toks[i++];
+    if (t === "!") return !prim();
+    if (t === "(") { const v = or(); i++; return v; }
+    return PREPROC[t] === true;
+  };
+  const and = () => { let v = prim(); while (toks[i] === "&&") { i++; v = prim() && v; } return v; };
+  const or = () => { let v = and(); while (toks[i] === "||") { i++; v = and() || v; } return v; };
+  try { return or(); } catch (_) { return false; }
+};
+const getList = async (url, depth = 0) => {
+  const text = await get(url);
+  if (text === null) return null;
+  const out = [], stack = [];
+  const active = () => stack.every((x) => x);
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^!#(if|else|endif|include)\b\s*(.*)$/.exec(line);
+    if (!m) { if (active()) out.push(line); continue; }
+    if (m[1] === "if") stack.push(evalCond(m[2]));
+    else if (m[1] === "else") { if (stack.length) stack.push(!stack.pop()); }
+    else if (m[1] === "endif") stack.pop();
+    else if (m[1] === "include" && active() && depth < 3) {
+      const inc = new URL(m[2].trim(), url);
+      if (inc.origin !== new URL(url).origin) continue; // tylko pliki z tego samego źródła (jak w uBO)
+      const t = await getList(inc.href, depth + 1);
+      if (t === null) return null; // brak części listy = lista niekompletna -> zostaje poprzednia
+      out.push(t);
+    }
+  }
+  return out.join("\n");
+};
+
 // Wynik każdego uruchomienia (także nieudanego) – okienko wtyczki pokazuje, kiedy ostatnio sprawdzano listy
 const checkFile = path.join(EXT, "update-check.json");
 const report = (ok, msg) => { try { fs.writeFileSync(checkFile, JSON.stringify({ checked: new Date().toISOString(), ok, msg })); } catch (_) {} };
@@ -70,14 +109,92 @@ const fail = (msg) => { log(msg); report(false, msg.slice(0, 200)); process.exit
 const hash = (s) => crypto.createHash("sha1").update(s).digest("hex").slice(0, 12);
 const headerOf = (t) => (t.match(/^! (Version|Last modified): (.+)$/m) || [])[2] || "";
 
+// Gotowe reguły sieciowe uBlock Origin Lite (najnowsze wydanie) -> vendor/ubol
+// oraz źródła scriptletów uBlock Origin (najnowsze wydanie) -> vendor/ubo-resources.
+// Każdy błąd = zostaje poprzednia kopia w repozytorium. Zwraca true, gdy coś się zmieniło.
+const UBOL_IDS = ["ublock-filters", "easylist", "easyprivacy", "pgl", "ublock-badware", "urlhaus-full", "pol-0"];
+const gh = async (p) => {
+  const h = { "User-Agent": "adkick-updater", Accept: "application/vnd.github+json" };
+  if (process.env.GITHUB_TOKEN) h.Authorization = "Bearer " + process.env.GITHUB_TOKEN;
+  const r = await fetch("https://api.github.com/" + p, { headers: h, signal: AbortSignal.timeout(30000) });
+  if (!r.ok) throw new Error("GitHub API " + p + " HTTP " + r.status);
+  return r.json();
+};
+async function refreshUbol() {
+  const dir = path.join(DIR, "vendor", "ubol");
+  const cur = fs.existsSync(path.join(dir, "VERSION")) ? fs.readFileSync(path.join(dir, "VERSION"), "utf8").trim() : "";
+  const rel = await gh("repos/uBlockOrigin/uBOL-home/releases/latest");
+  if (rel.tag_name === cur) return false;
+  const asset = rel.assets.find((a) => /chromium\.zip$/.test(a.name));
+  if (!asset) throw new Error("uBOL: brak paczki chromium w " + rel.tag_name);
+  const tmp = path.join(DIR, "vendor", "ubol.tmp");
+  fs.rmSync(tmp, { recursive: true, force: true });
+  fs.mkdirSync(tmp, { recursive: true });
+  const zip = path.join(tmp, "u.zip");
+  const r = await fetch(asset.browser_download_url, { signal: AbortSignal.timeout(120000) });
+  if (!r.ok) throw new Error("uBOL: pobieranie HTTP " + r.status);
+  fs.writeFileSync(zip, Buffer.from(await r.arrayBuffer()));
+  const x = path.join(tmp, "x");
+  fs.mkdirSync(x);
+  try { execFileSync("unzip", ["-q", zip, "rulesets/main/*", "rulesets/regex/*", "web_accessible_resources/*", "LICENSE.txt", "-d", x]); }
+  catch (_) { execFileSync("tar", ["-xf", zip, "-C", x]); }
+  const out = path.join(tmp, "out");
+  for (const d of ["main", "regex", "war"]) fs.mkdirSync(path.join(out, d), { recursive: true });
+  const MIN = { "ublock-filters": 2000, easylist: 1500, easyprivacy: 4000 };
+  for (const id of UBOL_IDS) {
+    const f = path.join(x, "rulesets", "main", id + ".json");
+    const rules = JSON.parse(fs.readFileSync(f, "utf8"));
+    if (!Array.isArray(rules) || rules.length < (MIN[id] || 1)) throw new Error("uBOL: podejrzany zestaw " + id + " (" + rules.length + ")");
+    fs.copyFileSync(f, path.join(out, "main", id + ".json"));
+    const rx = path.join(x, "rulesets", "regex", id + ".json");
+    if (fs.existsSync(rx)) { JSON.parse(fs.readFileSync(rx, "utf8")); fs.copyFileSync(rx, path.join(out, "regex", id + ".json")); }
+  }
+  const war = path.join(x, "web_accessible_resources");
+  for (const f of fs.readdirSync(war)) fs.copyFileSync(path.join(war, f), path.join(out, "war", f));
+  if (fs.existsSync(path.join(x, "LICENSE.txt"))) fs.copyFileSync(path.join(x, "LICENSE.txt"), path.join(out, "LICENSE.txt"));
+  fs.writeFileSync(path.join(out, "VERSION"), rel.tag_name + "\n");
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.renameSync(out, dir);
+  fs.rmSync(tmp, { recursive: true, force: true });
+  log("uBOL: nowe reguły sieciowe", cur || "-", "->", rel.tag_name);
+  return true;
+}
+async function refreshUboResources() {
+  const dir = path.join(DIR, "vendor", "ubo-resources");
+  const cur = fs.existsSync(path.join(dir, "VERSION")) ? fs.readFileSync(path.join(dir, "VERSION"), "utf8").trim() : "";
+  const rel = await gh("repos/gorhill/uBlock/releases/latest");
+  if (rel.tag_name === cur) return false;
+  const list = await gh("repos/gorhill/uBlock/contents/src/js/resources?ref=" + encodeURIComponent(rel.tag_name));
+  const tmp = path.join(DIR, "vendor", "ubo-resources.tmp");
+  fs.rmSync(tmp, { recursive: true, force: true });
+  fs.mkdirSync(tmp, { recursive: true });
+  for (const f of list.filter((f) => f.type === "file" && f.name.endsWith(".js"))) {
+    const t = await get(f.download_url);
+    if (!t) throw new Error("uBO: nie pobrano " + f.name);
+    fs.writeFileSync(path.join(tmp, f.name), t);
+  }
+  const { loadUboScriptlets } = await import("./ubo-scriptlets.mjs");
+  const n = new Set(loadUboScriptlets(tmp).values()).size;
+  if (n < 80) throw new Error("uBO: za mało scriptletów (" + n + ")");
+  fs.writeFileSync(path.join(tmp, "VERSION"), rel.tag_name + "\n");
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.renameSync(tmp, dir);
+  log("uBO: nowe scriptlety", cur || "-", "->", rel.tag_name, "(" + n + ")");
+  return true;
+}
+
 async function main() {
+  let vendorChanged = false;
+  for (const [name, fn] of [["uBOL", refreshUbol], ["uBO", refreshUboResources]]) {
+    try { if (await fn()) vendorChanged = true; } catch (e) { log(name + ": zostaje poprzednia kopia –", String(e.message || e).slice(0, 200)); }
+  }
   // 1–2) Pobierz i sprawdź listy
   const lists = {};
-  let changed = FORCE;
+  let changed = FORCE || vendorChanged;
   for (const [name, urls] of Object.entries(SOURCES)) {
     const file = path.join(DIR, "lists", name + ".txt");
     const parts = [];
-    for (const u of urls) parts.push(await get(u));
+    for (const u of urls) parts.push(await getList(u));
     const text = parts.every(Boolean) ? parts.join("\n") : null;
     const ok = text && text.length > MIN_KB[name] * 1024 && /^! Title:/m.test(text) && text.split("\n").length > 1000;
     if (!ok) {
@@ -93,7 +210,8 @@ async function main() {
   const prevStamp = fs.existsSync(stampFile) ? JSON.parse(fs.readFileSync(stampFile, "utf8")) : null;
   // własne poprawki (lists/custom.txt) i wersja silnika budowy też wymuszają przebudowę
   const srcFiles = fs.readdirSync(SRC, { recursive: true }).map(String).filter((f) => fs.statSync(path.join(SRC, f)).isFile()).sort();
-  const customHash = hash([path.join(DIR, "lists", "custom.txt"), path.join(DIR, "build.mjs"), path.join(DIR, "update.mjs"), ...srcFiles.map((f) => path.join(SRC, f))]
+  const customHash = hash([path.join(DIR, "lists", "custom.txt"), path.join(DIR, "build.mjs"), path.join(DIR, "update.mjs"), path.join(DIR, "ubo-scriptlets.mjs"),
+    path.join(DIR, "vendor", "ubol", "VERSION"), path.join(DIR, "vendor", "ubo-resources", "VERSION"), ...srcFiles.map((f) => path.join(SRC, f))]
     .map((f) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8") : "")).join("|"));
   if (!prevStamp || prevStamp.custom !== customHash) changed = true;
   if (!changed && prevStamp) {
@@ -127,7 +245,9 @@ async function main() {
       JSON.parse(fs.readFileSync(path.join(dir, "rulesets", "index.json"), "utf8")).reduce((a, r) => a + JSON.parse(fs.readFileSync(path.join(dir, r.path), "utf8")).length, 0);
     total = sum(STAGE);
     const before = sum(EXT);
-    if (before && total < before * 0.6) { restoreLists(); fail("PODEJRZANIE MAŁO REGUŁ " + before + " -> " + total + " – przerwano"); return; }
+    const ids = (dir) => !fs.existsSync(path.join(dir, "rulesets", "index.json")) ? [] : JSON.parse(fs.readFileSync(path.join(dir, "rulesets", "index.json"), "utf8")).map((r) => r.id);
+    const engineSwitch = ids(STAGE).includes("ublock-filters") !== ids(EXT).includes("ublock-filters"); // zmiana silnika reguł: inna skala liczb
+    if (before && !engineSwitch && total < before * 0.6) { restoreLists(); fail("PODEJRZANIE MAŁO REGUŁ " + before + " -> " + total + " – przerwano"); return; }
     for (const r of JSON.parse(fs.readFileSync(path.join(STAGE, "rulesets", "index.json"), "utf8"))) if (fs.statSync(path.join(STAGE, r.path)).size > 4.8e6) { restoreLists(); fail("ZA DUŻY PLIK " + r.path); return; }
   }
   for (const f of OUTPUTS) {
@@ -173,6 +293,7 @@ async function main() {
     fs.renameSync(path.join(EXT, f) + ".tmp", path.join(EXT, f));
   }
   for (const d of DIRS) {
+    if (!fs.existsSync(path.join(STAGE, d))) continue;
     fs.rmSync(path.join(EXT, d), { recursive: true, force: true });
     fs.cpSync(path.join(STAGE, d), path.join(EXT, d), { recursive: true });
   }

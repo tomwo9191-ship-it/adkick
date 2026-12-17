@@ -101,13 +101,16 @@ function speedUp() {
 
   // 5) Reklama przed filmem w odtwarzaczach portali (wp.pl/money.pl): pomiń ją automatycznie
   //    i nie pozwól, by klik trafił w reklamę (otwiera stronę reklamodawcy).
-  (function adSkipper() {
+  // Tylko portale WP (tam są te odtwarzacze) – wcześniej działało co 80 ms na każdej stronie i zmuszało
+  // przeglądarkę do przeliczania układu strony (odczyt innerText).
+  if (/(^|\.)(wp|money|o2|pudelek|abczdrowie|dobreprogramy|parenting|fotoblogia|kafeteria|polygamia|gadzetomania|autokult|sportowefakty)\.pl$/.test(location.hostname)) (function adSkipper() {
     const PL = ".wp-player,wpp-sticky,[class*='player' i]";
     const SKIP = /^\s*(pomi[ńn]( reklam[ęe])?|skip( ad)?s?)(\s*[›>»]+)?\s*$/i;
     const PROMO = /reklama do \d+\s*sek|mo[żz]esz pomin|pomi[ńn]\s+reklam|skip ad/i;
     const inAd = (pl) => {
+      if (pl.querySelector("video") === null) return false; // najpierw tani test, dopiero potem tekst
       const t = pl.innerText || "";
-      return PROMO.test(t) && !/\d\d:\d\d\s*\/\s*\d\d:\d\d/.test(t) && pl.querySelector("video") !== null;
+      return PROMO.test(t) && !/\d\d:\d\d\s*\/\s*\d\d:\d\d/.test(t);
     };
     document.addEventListener("click", (e) => {
       const pl = e.target.closest && e.target.closest(PL);
@@ -117,6 +120,7 @@ function speedUp() {
       e.stopImmediatePropagation(); e.preventDefault(); // klik w obraz reklamy = nic
     }, true);
     setInterval(() => {
+      if (document.hidden || !document.querySelector("video")) return;
       document.querySelectorAll(PL).forEach((pl) => {
         if (!inAd(pl)) { pl.classList.remove("ytx-ad"); pl.querySelectorAll("video").forEach((v) => { if (v.__ff) { v.__ff = 0; v.playbackRate = 1; } v.__sk = 0; }); return; }
         pl.classList.add("ytx-ad");
@@ -129,7 +133,7 @@ function speedUp() {
           }
         });
       });
-    }, 80);
+    }, 150);
     // reklama krótkiego wideo: przewiń od razu po wczytaniu metadanych
     document.addEventListener("loadedmetadata", (e) => {
       const v = e.target;

@@ -7,12 +7,19 @@
   try { Object.defineProperty(window, MARK, { value: 1 }); } catch (_) {}
   const denied = () => Promise.resolve("denied");
 
-  // Powiadomienia
+  // Powiadomienia. Stan zgody sprawdzamy asynchronicznie (synchroniczny odczyt Notification.permission
+  // kosztował kilka ms na każdej stronie); do tego czasu – i gdy zgody nie było – strona widzi "odmowa".
+  let notifGranted = false;
+  const P0 = window.Permissions && Permissions.prototype, q0 = P0 && P0.query;
+  try { if (q0) q0.call(navigator.permissions, { name: "notifications" }).then((s) => { notifGranted = s.state === "granted"; }, () => {}); } catch (_) {}
   try {
     const N = window.Notification;
-    if (N && N.permission !== "granted") {
-      Object.defineProperty(N, "permission", { configurable: true, get: () => "denied" });
+    if (N) {
+      const desc = Object.getOwnPropertyDescriptor(N, "permission");
+      const origPerm = desc && desc.get, origReq = N.requestPermission;
+      Object.defineProperty(N, "permission", { configurable: true, get() { return notifGranted && origPerm ? origPerm.call(N) : "denied"; } });
       N.requestPermission = function (cb) {
+        if (notifGranted && origReq) return origReq.apply(N, arguments);
         if (typeof cb === "function") setTimeout(() => cb("denied"), 0);
         return denied();
       };
@@ -21,9 +28,9 @@
   // Powiadomienia push (np. OneSignal, wbudowane w portale)
   try {
     const PM = window.PushManager && PushManager.prototype;
-    if (PM && !(window.Notification && Notification.permission === "granted")) {
-      const origState = PM.permissionState;
-      PM.subscribe = function () { return Promise.reject(new DOMException("Registration failed - permission denied", "NotAllowedError")); };
+    if (PM) {
+      const origState = PM.permissionState, origSub = PM.subscribe;
+      PM.subscribe = function () { return notifGranted ? origSub.apply(this, arguments) : Promise.reject(new DOMException("Registration failed - permission denied", "NotAllowedError")); };
       PM.permissionState = function () { return origState ? origState.apply(this, arguments).then((s) => (s === "granted" ? s : "denied")) : denied(); };
     }
   } catch (_) {}

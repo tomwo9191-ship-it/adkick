@@ -15,8 +15,14 @@ export function buildFirefox(SRC = path.resolve(DIR, "../dist/chrome"), OUT = pa
   if (updateUrl) m.browser_specific_settings.gecko.update_url = updateUrl; // aktualizacje z GitHub Pages
   for (const c of m.content_scripts) delete c.match_origin_as_fallback;
   fs.writeFileSync(mf, JSON.stringify(m, null, 2));
-  const cf = path.join(TMP, "rulesets", "compat.json");
-  fs.writeFileSync(cf, JSON.stringify(JSON.parse(fs.readFileSync(cf, "utf8")).filter((r) => !(r.condition && r.condition.responseHeaders))));
+  // reguły z warunkami, których Firefox nie zna (nagłówki odpowiedzi, topDomains) – usuń z każdego zestawu
+  for (const r of m.declarative_net_request.rule_resources) {
+    const f = path.join(TMP, r.path);
+    if (!fs.existsSync(f)) continue;
+    const rules = JSON.parse(fs.readFileSync(f, "utf8"));
+    const keep = rules.filter((x) => !(x.condition && (x.condition.responseHeaders || x.condition.excludedResponseHeaders || x.condition.topDomains || x.condition.excludedTopDomains)));
+    if (keep.length !== rules.length) fs.writeFileSync(f, JSON.stringify(keep));
+  }
   fs.rmSync(OUT, { recursive: true, force: true });
   fs.renameSync(TMP, OUT);
   return OUT;

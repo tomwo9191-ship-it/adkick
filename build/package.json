@@ -10,6 +10,7 @@
     "@adguard/extended-css": "^2.3.0",
     "@adguard/scriptlets": "^3.0.1",
     "@adguard/tsurlfilter": "^3.5.2",
+    "acorn": "^8.19.2",
     "css-tree": "^3.2.1"
   },
   "private": true,

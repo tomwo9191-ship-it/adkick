@@ -19,19 +19,33 @@
     (document.head || document.documentElement).appendChild(st);
   };
 
-  const seen = new Set();
+  const seenI = new Set(), seenC = new Set();
   let pend = [], timer = 0, ready = false, stopped = false;
-  const add = (k) => { if (!seen.has(k)) { seen.add(k); pend.push(k); } };
   const collect = (el) => {
     const id = el.id;
-    if (id && typeof id === "string") add("i" + id);
+    if (id && typeof id === "string" && !seenI.has(id)) { seenI.add(id); pend.push("i" + id); }
     const cl = el.classList;
-    if (cl) for (let i = 0; i < cl.length; i++) add("c" + cl[i]);
+    if (cl) for (let i = 0; i < cl.length; i++) { const c = cl[i]; if (!seenC.has(c)) { seenC.add(c); pend.push("c" + c); } }
+  };
+  // Skanowanie porcjami w wolnych chwilach przeglądarki (bez długich zadań blokujących stronę)
+  const queue = [];
+  let qi = 0, busy = false;
+  const idle = self.requestIdleCallback || ((f) => setTimeout(() => f({ timeRemaining: () => 8 }), 1));
+  const work = (dl) => {
+    const until = performance.now() + Math.max(4, Math.min(12, dl.timeRemaining()));
+    while (qi < queue.length) {
+      collect(queue[qi++]);
+      if ((qi & 255) === 0 && performance.now() > until) break;
+    }
+    if (pend.length) schedule();
+    if (qi < queue.length) idle(work, { timeout: 200 });
+    else { queue.length = 0; qi = 0; busy = false; }
   };
   const scan = (root) => {
-    collect(root);
+    queue.push(root);
     const l = root.querySelectorAll("[id],[class]");
-    for (let i = 0; i < l.length; i++) collect(l[i]);
+    for (let i = 0; i < l.length; i++) queue.push(l[i]);
+    if (!busy) { busy = true; idle(work, { timeout: 200 }); }
   };
   const flush = () => {
     timer = 0;
@@ -40,32 +54,41 @@
     pend = [];
     send({ type: "ytx-gen", host, toks }).then((r) => addStyle(r.css));
   };
-  const schedule = () => { if (!timer && ready) timer = setTimeout(flush, seen.size < 3000 ? 15 : 120); };
+  const schedule = () => { if (!timer && ready) timer = setTimeout(flush, seenC.size + seenI.size < 3000 ? 15 : 120); };
 
   const mo = new MutationObserver((muts) => {
     for (const m of muts) {
-      if (m.type === "attributes") { collect(m.target); continue; } // klasa/id nadane po wstawieniu
+      if (m.type === "attributes") { if (m.target.nodeType === 1) collect(m.target); continue; } // klasa/id nadane po wstawieniu
       for (const n of m.addedNodes) if (n.nodeType === 1) scan(n);
     }
     if (pend.length) schedule();
   });
+  // Skanowanie zaczyna się po wczytaniu treści (DOMContentLoaded): obserwowanie każdego wstawianego elementu
+  // w trakcie parsowania dużych stron kosztowało ~70 ms. Do tego czasu działają reguły dla domeny,
+  // zapamiętane reguły z poprzednich wizyt i stałe reguły ogólne.
+  const startScan = () => {
+    if (stopped) return;
+    if (document.documentElement) scan(document.documentElement);
+    mo.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "id"] });
+    if (pend.length) schedule();
+  };
   if (OFF.includes("gen") || HOSTONLY) stopped = true; // diagnostyka: bez ogólnych selektorów
-  else mo.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "id"] });
-  if (document.documentElement) scan(document.documentElement);
+  else if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startScan, { once: true });
+  else startScan();
 
   // Pamięć podręczna CSS tej strony (zapisuje ją service worker): ukrycie reklam od pierwszej klatki,
   // bez czekania na wybudzenie service workera (~0,1–0,3 s)
   let cached = null;
   try {
-    chrome.storage.local.get("c:" + host).then((o) => {
-      const v = o && o["c:" + host];
+    chrome.storage.local.get(["c:" + host, "g:" + host]).then((o) => {
+      const v = o && [o["c:" + host], HOSTONLY ? "" : o["g:" + host]].filter(Boolean).join("\n");
       if (v && !stopped && !cached) { self.__ytxCacheMs = Math.round(performance.now()); cached = document.createElement("style"); cached.textContent = v; (document.head || document.documentElement).appendChild(cached); }
     }, () => {});
   } catch (_) {}
   const t0 = performance.now();
   send({ type: "ytx-init", host, hostOnly: HOSTONLY }).then((r) => {
     self.__ytxInitMs = Math.round(performance.now() - t0); self.__ytxInitAt = Math.round(performance.now()); self.__ytxT0 = Math.round(t0); // diagnostyka: czas do wstrzyknięcia CSS
-    if (r.paused) { if (cached) cached.remove(); cached = 1; stopped = true; mo.disconnect(); seen.clear(); pend = []; resolve({ paused: true }); return; }
+    if (r.paused) { if (cached) cached.remove(); cached = 1; stopped = true; mo.disconnect(); seenI.clear(); seenC.clear(); queue.length = 0; pend = []; resolve({ paused: true }); return; }
     addStyle(r.css);
     ready = true;
     resolve({ paused: false });

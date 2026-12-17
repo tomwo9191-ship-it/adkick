@@ -2,13 +2,19 @@ AdKick – informacje o licencjach komponentów
 
 Kod wtyczki i skryptów budowy: GPL-3.0-or-later (plik LICENSE).
 
-Biblioteki (dołączane podczas budowy):
+Biblioteki i gotowe zestawy reguł (dołączane podczas budowy):
+- uBlock Origin Lite – zestawy reguł sieciowych (rulesets) i zamienniki skryptów (web_accessible_resources) –
+  © Raymond Hill i współtwórcy – GPL-3.0 – https://github.com/uBlockOrigin/uBOL-home
+- uBlock Origin – biblioteka scriptletów (src/js/resources) – © Raymond Hill i współtwórcy – GPL-3.0 –
+  https://github.com/gorhill/uBlock
 - AdGuard Scriptlets – GPL-3.0 – https://github.com/AdguardTeam/Scriptlets
 - AdGuard ExtendedCss – GPL-3.0 – https://github.com/AdguardTeam/ExtendedCss
 - AdGuard tsurlfilter (konwersja reguł) – GPL-3.0 – https://github.com/AdguardTeam/tsurlfilter
 - Zamienniki skryptów w extension/war (surrogates) – z projektów uBlock Origin / AdGuard, GPL-3.0
 
-Listy filtrów (pobierane podczas budowy, przekształcone w reguły wtyczki):
+Listy filtrów (pobierane podczas budowy, przekształcone w reguły wtyczki; część przez zestawy uBOL):
+- Peter Lowe's Ad and tracking server list – https://pgl.yoyo.org/adservers/
+- URLhaus Malicious URL Blocklist (malware-filter) – CC0 – https://gitlab.com/malware-filter/urlhaus-filter
 - EasyList, EasyPrivacy – © EasyList authors – GPL-3.0 / CC BY-SA 3.0 – https://easylist.to
 - uBlock filters, Quick fixes, Unbreak – © Raymond Hill i współtwórcy – GPL-3.0 – https://github.com/uBlockOrigin/uAssets
 - Oficjalne Polskie Filtry (+ uzupełnienie dla uBlock Origin) – © MajkiIT i współtwórcy – CC BY-NC-SA 4.0 –
