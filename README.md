@@ -10,8 +10,8 @@ i przyspiesza ładowanie stron. **Instalacja i pliki: strona projektu na GitHub 
 - `build/lists/custom.txt` – własne poprawki (składnia uBlock Origin).
 - `.github/workflows/build.yml` – GitHub Actions co 6 godzin buduje wtyczkę z najnowszych list
   i publikuje ją na GitHub Pages (`latest.json`, zip dla Chrome, podpisany .xpi dla Firefoksa).
-- `install/` – instalator i aktualizator dla Windows (Chrome/Edge): co 3 godziny pobiera nową wersję,
-  wtyczka sama się przeładowuje.
+- `install/` – instalator i aktualizator dla Windows (Chrome/Edge): co 3 godziny pobiera nową wersję i instaluje ją przy zamkniętej przeglądarce
+  (podmiana plików pod działającą przeglądarką bywała niestabilna).
 
 ## Lokalnie
 ```

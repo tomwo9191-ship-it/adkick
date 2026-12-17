@@ -1,13 +1,18 @@
-# Czysty Odtwarzacz - aktualizator (uruchamiany przez Harmonogram zadan co 3 godziny).
-# Pobiera latest.json, a gdy jest nowsza wersja: zip -> sprawdzenie sumy SHA-256 -> podmiana plikow wtyczki.
-# Znacznik build-stamp.json jest kopiowany na koncu - wtyczka widzi go i sama sie przeladowuje.
+# Czysty Odtwarzacz - aktualizator (Harmonogram zadan: co 3 godziny i przy logowaniu).
+# 1) Pobiera latest.json; gdy jest nowsza wersja: zip -> sprawdzenie sumy SHA-256 -> rozpakowanie do "nowa".
+# 2) Podmienia pliki wtyczki TYLKO gdy przegladarki sa zamkniete (Chrome wczyta je przy nastepnym uruchomieniu).
+#    Podmiana pod dzialajaca przegladarka bywala niestabilna, dlatego jej nie robimy.
+# Parametr -Teraz: podmien od razu (uzywa instalator, gdy wtyczka nie jest jeszcze wczytana).
+param([switch]$Teraz)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'  # bez paska postepu pobieranie w PowerShell 5.1 jest wielokrotnie szybsze
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $Dir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Base = (Get-Content (Join-Path $Dir 'adres.txt') -Raw).Trim()
 $Ext = Join-Path $Dir 'wtyczka'
+$New = Join-Path $Dir 'nowa'
 $Log = Join-Path $Dir 'aktualizacje.log'
+$Browsers = 'chrome', 'msedge', 'brave', 'opera', 'vivaldi'
 function Write-Log($m) {
   $line = (Get-Date -Format 's') + ' ' + $m
   Add-Content -Path $Log -Value $line
@@ -18,32 +23,39 @@ function Write-Check($ok, $msg) {
   $o = @{ checked = (Get-Date).ToUniversalTime().ToString('o'); ok = $ok; msg = $msg } | ConvertTo-Json -Compress
   [IO.File]::WriteAllText((Join-Path $Ext 'update-check.json'), $o)
 }
+function Get-Stamp($folder) {
+  $f = Join-Path $folder 'build-stamp.json'
+  if (Test-Path $f) { return (Get-Content $f -Raw | ConvertFrom-Json).version }
+  return ''
+}
 try {
   $latest = Invoke-RestMethod -Uri ("$Base/latest.json?t=" + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -UseBasicParsing -TimeoutSec 60
-  $stampFile = Join-Path $Ext 'build-stamp.json'
-  $cur = ''
-  if (Test-Path $stampFile) { $cur = (Get-Content $stampFile -Raw | ConvertFrom-Json).version }
-  if ($latest.stamp -ne $cur) {
+  $cur = Get-Stamp $Ext
+  # 1) pobierz i przygotuj nowa wersje (jesli jeszcze jej nie ma)
+  if ($latest.stamp -ne $cur -and $latest.stamp -ne (Get-Stamp $New)) {
     $zip = Join-Path $Dir 'pobrane.zip'
-    $tmp = Join-Path $Dir 'nowa'
     Invoke-WebRequest -Uri ("$Base/" + $latest.chrome) -OutFile $zip -UseBasicParsing -TimeoutSec 600
     $sha = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
     if ($sha -ne $latest.sha256) { throw "zla suma kontrolna ($sha)" }
-    if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
-    Expand-Archive -Path $zip -DestinationPath $tmp -Force
-    if (-not (Test-Path (Join-Path $tmp 'manifest.json'))) { throw 'w paczce brak manifest.json' }
-    New-Item -ItemType Directory -Force -Path $Ext | Out-Null
-    # podmiana w miejscu (przegladarka wczytuje wtyczke z tego folderu); znacznik wersji na samym koncu
-    & robocopy $tmp $Ext /MIR /XF build-stamp.json update-check.json /XD _metadata /R:2 /W:2 /NFL /NDL /NJH /NJS /NP | Out-Null
-    if ($LASTEXITCODE -ge 8) { throw "robocopy blad $LASTEXITCODE" }
-    Copy-Item (Join-Path $tmp 'build-stamp.json') $stampFile -Force
-    Remove-Item $tmp -Recurse -Force
+    if (Test-Path $New) { Remove-Item $New -Recurse -Force }
+    Expand-Archive -Path $zip -DestinationPath $New -Force
     Remove-Item $zip -Force
-    Write-Log ("zaktualizowano do " + $latest.version)
+    if (-not (Test-Path (Join-Path $New 'manifest.json'))) { Remove-Item $New -Recurse -Force; throw 'w paczce brak manifest.json' }
+    Write-Log ("pobrano wersje " + $latest.version)
+  }
+  # 2) podmien, gdy przegladarki sa zamkniete (albo -Teraz)
+  if ((Test-Path (Join-Path $New 'manifest.json')) -and (Get-Stamp $New) -ne $cur) {
+    $running = @(Get-Process -Name $Browsers -ErrorAction SilentlyContinue).Count -gt 0
+    if ($Teraz -or -not $running) {
+      New-Item -ItemType Directory -Force -Path $Ext | Out-Null
+      & robocopy $New $Ext /MIR /XF update-check.json /XD _metadata /R:2 /W:2 /NFL /NDL /NJH /NJS /NP | Out-Null
+      if ($LASTEXITCODE -ge 8) { throw "robocopy blad $LASTEXITCODE" }
+      Remove-Item $New -Recurse -Force
+      Write-Log ("zainstalowano wersje " + (Get-Content (Join-Path $Ext 'manifest.json') -Raw | ConvertFrom-Json).version)
+    }
   }
   Write-Check $true 'ok'
-  # aktualizator tez moze sie zmienic
-  # (plik tymczasowy + sprawdzenie skladni, zeby uszkodzony plik nigdy nie zastapil dzialajacego)
+  # aktualizator tez moze sie zmienic (plik tymczasowy + sprawdzenie skladni)
   try {
     $me = Join-Path $Dir 'aktualizuj.ps1'
     $nw = Join-Path $Dir 'aktualizuj.nowy.ps1'

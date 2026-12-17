@@ -21,6 +21,7 @@ const health = (s) => {
   const chk = s.check && s.check.checked;
   const stale = !chk || Date.now() - new Date(chk) > 3 * 86400e3;
   el.textContent = "Filtry z " + new Date(s.stamp.version).toLocaleDateString("pl-PL") + " · sprawdzone " + (chk ? ago(chk) : "nigdy") + (s.check && !s.check.ok ? " (błąd)" : "");
+  if (s.updateReady) el.textContent += " · nowa wersja zadziała po ponownym uruchomieniu przeglądarki";
   if (stale || (s.check && !s.check.ok)) { el.classList.add("warn"); el.title = (s.check && s.check.msg) || "Automatyczna aktualizacja nie działa"; }
 };
 // YouTube: ile reklam usunięto u źródła, a ile mimo to dotarło do odtwarzacza (wtedy filtry mogą być nieaktualne)

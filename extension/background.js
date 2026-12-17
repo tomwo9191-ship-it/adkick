@@ -41,6 +41,7 @@ const syncPauseRules = async () => {
     action: { type: "allowAllRequests" },
     condition: { requestDomains: [h], resourceTypes: ["main_frame", "sub_frame"] },
   }));
+  if (!old.length && !add.length) return; // nic do zmiany – nie dotykamy reguł
   await dnr.updateDynamicRules({ removeRuleIds: old, addRules: add });
 };
 const saveState = async () => {
@@ -143,6 +144,7 @@ const status = async (host) => {
     paused: suffixes(host).some((h) => s.paused.has(h)),
     rulesets: await dnr.getEnabledRulesets(),
     stamp: await readFile("build-stamp.json"),
+    updateReady: (await chrome.storage.local.get({ updateReady: false })).updateReady,
     check: await readFile("update-check.json"),
   };
 };
@@ -183,22 +185,14 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
 });
 
 // ---------- Samonaprawa i samoaktualizacja ----------
-// update.mjs (Harmonogram zadań) podmienia pliki filtrów i zapisuje build-stamp.json. Wtyczka co 30 min
-// sprawdza znacznik i przeładowuje się (gdy nie korzystasz z komputera albo najpóźniej po 6 h),
-// bo Chrome wczytuje nowe reguły sieciowe tylko przy przeładowaniu.
+// Aktualizator (Harmonogram zadań) podmienia pliki tylko przy zamkniętej przeglądarce – Chrome wczytuje je przy
+// następnym uruchomieniu. Wtyczka sama się NIE przeładowuje (przeładowanie przy otwartej przeglądarce bywało niestabilne);
+// gdy na dysku jest nowsza wersja, okienko wtyczki to pokazuje.
 const readFile = (f) => fetch(chrome.runtime.getURL(f), { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-const checkUpdate = async (atStartup) => {
+const checkUpdate = async () => {
   const stamp = await readFile("build-stamp.json");
-  if (!stamp || !stamp.version) return;
-  const { loadedStamp, pendingSince } = await chrome.storage.local.get({ loadedStamp: "", pendingSince: 0 });
-  if (stamp.version === loadedStamp) return;
-  const since = pendingSince || Date.now();
-  if (!pendingSince) await chrome.storage.local.set({ pendingSince: since });
-  const idle = await chrome.idle.queryState(120).catch(() => "active");
-  if (atStartup || idle !== "active" || Date.now() - since > 6 * 3600e3) {
-    await chrome.storage.local.set({ loadedStamp: stamp.version, pendingSince: 0 });
-    chrome.runtime.reload();
-  }
+  const { loadedStamp } = await chrome.storage.local.get({ loadedStamp: "" });
+  await chrome.storage.local.set({ updateReady: !!(stamp && stamp.version && loadedStamp && stamp.version !== loadedStamp) });
 };
 // Strażnik: reguły blokady mają być włączone (chyba że wyłączyłeś je w okienku), pauzy zsynchronizowane
 const selfHeal = async () => {
@@ -214,16 +208,19 @@ const setup = async (reason) => {
   // Licznik zablokowanych zapytań na ikonie (liczy Chrome, bez podglądania ruchu przez wtyczkę)
   try { dnr.setExtensionActionOptions({ displayActionCountAsBadgeText: true }).catch(() => {}); } catch (_) {} // Firefox: bywa niedostępne
   try { chrome.action.setBadgeBackgroundColor({ color: "#3a3a3a" }).catch(() => {}); } catch (_) {}
-  chrome.alarms.create("ytx-maint", { periodInMinutes: 30, delayInMinutes: 1 });
+  chrome.alarms.create("ytx-maint", { periodInMinutes: 30, delayInMinutes: 10 });
   if (reason === "installed") {
     await forgetAll(); // nowe filtry = nowy CSS
     // Właśnie wczytano pliki z dysku (instalacja / przeładowanie) – to jest teraz aktualna wersja
     const stamp = await readFile("build-stamp.json");
-    await chrome.storage.local.set({ loadedStamp: stamp ? stamp.version : "", pendingSince: 0 });
+    await chrome.storage.local.set({ loadedStamp: stamp ? stamp.version : "", updateReady: false });
   }
   await selfHeal();
-  if (reason === "startup") await checkUpdate(true);
+  if (reason === "startup") {
+    const stamp = await readFile("build-stamp.json"); // przeglądarka właśnie wczytała pliki z dysku
+    await chrome.storage.local.set({ loadedStamp: stamp ? stamp.version : "", updateReady: false });
+  }
 };
 chrome.runtime.onInstalled.addListener(() => setup("installed"));
 chrome.runtime.onStartup.addListener(() => setup("startup"));
-chrome.alarms.onAlarm.addListener((a) => { if (a.name === "ytx-maint") selfHeal().then(() => checkUpdate(false)); });
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === "ytx-maint") selfHeal().then(checkUpdate).catch(() => {}); });

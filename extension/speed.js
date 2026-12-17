@@ -20,7 +20,8 @@ function speedUp() {
   };
   // 1a) Chrome: strona tej samej domeny jest w tle w pełni renderowana już przy najechaniu na link
   //     (Speculation Rules, "moderate" = po ok. 200 ms najechania lub przy wciśnięciu) – kliknięcie otwiera ją natychmiast.
-  const SPEC = !!(window.HTMLScriptElement && HTMLScriptElement.supports && HTMLScriptElement.supports("speculationrules"));
+  // Wyłączone (2.5.1): podejrzenie niestabilności Chrome; zostaje pobieranie z wyprzedzeniem (link prefetch) poniżej.
+  const SPEC = false;
   if (SPEC && window.top === window) {
     const NO = ["/*log*out*", "/*logoff*", "/*wylog*", "/*sign*out*", "/*koszyk*", "/*cart*", "/*checkout*", "/*zamow*", "/*delete*",
       "/*usun*", "/*remove*", "/*unsubscribe*", "/*download*", "/*.pdf", "/*.zip", "/*.exe", "/*.mp4"];

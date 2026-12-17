@@ -43,7 +43,7 @@
       <li>W przeglądarce otwórz <code>chrome://extensions</code> (Edge: <code>edge://extensions</code>) i włącz <b>Tryb dewelopera</b>.</li>
       <li>Kliknij <b>Załaduj rozpakowane</b> i wklej ścieżkę, którą instalator skopiował do schowka (<code>%LOCALAPPDATA%\CzystyOdtwarzacz\wtyczka</code>).</li>
     </ol>
-    <p class="mut">Instalator dodaje zadanie, które co 3 godziny pobiera nową wersję; wtyczka sama się przeładowuje. Odinstalowanie: <code>irm __PAGES__/odinstaluj.ps1 | iex</code>.<br>
+    <p class="mut">Instalator dodaje zadanie, które co 3 godziny pobiera nową wersję i instaluje ją, gdy przeglądarka jest zamknięta – działa od następnego uruchomienia przeglądarki. Odinstalowanie: <code>irm __PAGES__/odinstaluj.ps1 | iex</code>.<br>
     Inny system: pobierz <a href="czysty-odtwarzacz-chrome.zip">czysty-odtwarzacz-chrome.zip</a>, rozpakuj i załaduj jak w punkcie 3 (bez automatycznych aktualizacji).</p>
   </section>
 
@@ -58,7 +58,7 @@
       <li>Blokuje reklamy i trackery: EasyList, EasyPrivacy, oficjalne polskie filtry, filtry uBlock Origin.</li>
       <li>YouTube: usuwa reklamy z odpowiedzi serwera, pomija te, które się przedostaną, szybszy start filmu.</li>
       <li>Polskie portale (WP, Onet, Interia…): reklamy pełnoekranowe, tapety, puste sloty.</li>
-      <li>Szybsze strony: wstępne ładowanie linku po najechaniu, natychmiastowe „wstecz”, leniwe obrazy.</li>
+      <li>Szybsze strony: pobieranie linku z wyprzedzeniem po najechaniu, szybsze „wstecz”, leniwe obrazy.</li>
       <li>Okienko wtyczki: licznik blokad, wyłączenie na danej stronie, stan filtrów.</li>
     </ul>
   </section>
