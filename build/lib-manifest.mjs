@@ -8,7 +8,13 @@ export function applyRegistry(extDir) {
   const m = JSON.parse(fs.readFileSync(mf, "utf8"));
   const list = JSON.parse(fs.readFileSync(reg, "utf8"));
   m.content_scripts = m.content_scripts.filter((c) => !(c.js || []).some((j) => j.startsWith("scriptlets/")));
-  for (const e of list) m.content_scripts.push({ matches: e.matches, js: [e.file], run_at: "document_start", world: "MAIN", all_frames: true, match_about_blank: true });
+  // Uwaga: domeny podajemy w include_globs (przy matches = <all_urls>), a NIE jako tysiące wzorców w "matches".
+  // Tysiące wzorców w "matches" wywoływały w Chrome 159 (przy części eksperymentów Chrome) skok pamięci
+  // procesu głównego do kilku–kilkunastu GB i awarię przy wczytaniu wtyczki. Sam skrypt i tak sprawdza domenę.
+  for (const e of list) m.content_scripts.push({
+    matches: ["<all_urls>"], include_globs: e.matches.map((p) => p.replace("*://*.", "*://*")),
+    js: [e.file], run_at: "document_start", world: "MAIN", all_frames: true, match_about_blank: true,
+  });
   // zestawy reguł sieciowych (podzielone na części) z rulesets/index.json
   const ri = path.join(extDir, "rulesets", "index.json");
   if (fs.existsSync(ri)) m.declarative_net_request.rule_resources = JSON.parse(fs.readFileSync(ri, "utf8"));
