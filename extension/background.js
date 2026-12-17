@@ -76,7 +76,7 @@ const injectProc = async (sender, rules) => {
         if (self.__ytxExt || typeof ExtendedCss !== "function") return;
         const ok = rules.filter((r) => { try { return ExtendedCss.validate(r.slice(0, r.lastIndexOf("{")).trim()).ok; } catch (_) { return false; } });
         if (!ok.length) return;
-        try { self.__ytxExt = new ExtendedCss({ cssText: ok.join("\n") }); self.__ytxExt.apply(); } catch (_) {}
+        try { self.__ytxExt = new ExtendedCss({ styleSheet: ok.join("\n") }); self.__ytxExt.apply(); } catch (_) {}
       },
     });
   } catch (_) {}

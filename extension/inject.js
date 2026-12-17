@@ -93,42 +93,81 @@
     return r;
   };
 
-  // Szybki start i przeskoki: najpierw jakość <= 1080p (małe segmenty = natychmiast),
-  // po ~1,5 s automatycznie najwyższa dostępna jakość (np. 4K). Wyłączenie: ytx_off=ramp (zawsze max) lub best (bez ingerencji).
-  const RANK = ["tiny", "small", "medium", "large", "hd720", "hd1080", "hd1440", "hd2160", "hd2880", "highres"];
-  let pollT, upT, lastSet = 0;
-  const levels = () => {
+  // 4) YouTube wstrzymuje film na czas wyciętej reklamy (reklamy wszyte w strumień "SABR/SSAP"):
+  //    po wycięciu reklamy czarny ekran 10-20 s. Sposób z aktualnych filtrów uBlock Origin: zapytanie o film
+  //    z dodatkowym parametrem, dla którego serwer nie dokleja reklam ani oczekiwania. Gdy serwer każe czekać
+  //    (sygnał w strumieniu) albo film nie dostaje danych – wczytaj go ponownie już z tym parametrem.
+  //    Działający wariant jest zapamiętywany (localStorage.ytx_variant). Wyłączenie: ytx_off=screen.
+  const VARIANTS = [{ params: "oAEBogYBLg" }, { params: "eAFgAQ" }, { clientScreen: "CHANNEL" }];
+  let variant = off("screen") ? -1 : Math.min(VARIANTS.length - 1, Math.max(0, +localStorage.getItem("ytx_variant") || 0));
+  const premium = () => {
+    try { return /YOUTUBE_PREMIUM_LOGO/.test(document.getElementById("masthead")?.getAttribute("logo-type") || "") || document.querySelector("ytd-topbar-logo-renderer #logo-icon")?.getAttribute?.("logo-type") === "YOUTUBE_PREMIUM_LOGO"; } catch (_) { return false; }
+  };
+  const origStr = JSON.stringify;
+  JSON.stringify = function (v, ...rest) {
+    try {
+      const cl = v && typeof v === "object" && v.context && v.context.client;
+      if (variant >= 0 && cl && cl.clientName === "WEB" && v.playbackContext && v.playbackContext.contentPlaybackContext && v.videoId
+        && !/^\/(shorts|embed)\//.test(location.pathname) && !premium()) {
+        const t = VARIANTS[variant];
+        if (t.clientScreen) cl.clientScreen = t.clientScreen; else v.params = t.params;
+        performance.mark("yt-variant " + variant);
+      }
+    } catch (_) {}
+    return origStr.call(this, v, ...rest);
+  };
+  const tries = {};
+  let lastReload = -1e9, reloaded = false;
+  const reload = (why) => {
+    if (variant < 0 || !location.pathname.startsWith("/watch") || performance.now() - lastReload < 2500 || premium()) return;
     const p = document.getElementById("movie_player");
-    return (p?.getAvailableQualityLevels?.() || []).filter((x) => x !== "auto");
+    const id = new URLSearchParams(location.search).get("v");
+    if (!p || !id || typeof p.loadVideoById !== "function") return;
+    const n = (tries[id] = (tries[id] || 0) + 1);
+    if (n > 3) return;
+    if (n > 1 && variant < VARIANTS.length - 1) variant++; // poprzedni wariant nie pomógł – następny
+    lastReload = performance.now(); reloaded = true;
+    performance.mark("yt-reload " + why + " " + n);
+    try {
+      const t = Math.floor(p.getCurrentTime?.() || 0) || parseInt(new URLSearchParams(location.search).get("t") || "0", 10) || 0;
+      p.loadVideoById(id, t);
+    } catch (_) {}
   };
-  const apply = (mode) => {
+  document.addEventListener("playing", (e) => {
+    if (!reloaded || e.target.tagName !== "VIDEO") return;
+    reloaded = false;
+    try { localStorage.setItem("ytx_variant", String(variant)); } catch (_) {}
+  }, true);
+  // Sygnał "czekaj" od serwera wideo (krótka wiadomość 104/105 bajtów – ten sam znacznik co w uBO)
+  const origPush = Array.prototype.push;
+  Array.prototype.push = function (x) {
+    if (x && x.constructor === Uint8Array && (x.length === 104 || x.length === 105) && x.buffer.byteLength === x.length && variant >= 0) {
+      const p = document.getElementById("movie_player");
+      if (p && !p.classList.contains("ad-showing")) setTimeout(() => reload("sig"), 0);
+    }
+    return origPush.apply(this, arguments);
+  };
+  // Pierwsze wejście na stronę filmu: odpowiedź wbudowana w HTML jest bez parametru (zwykle z doklejonym
+  // oczekiwaniem) – od razu wczytaj film ponownie z parametrem, zamiast czekać na zawieszenie.
+  let firstStart = true;
+  document.addEventListener("loadstart", (e) => {
+    if (!firstStart || e.target.tagName !== "VIDEO") return;
+    firstStart = false;
+    if (variant >= 0 && !premium() && !off("early")) setTimeout(() => reload("init"), 0);
+  }, true);
+  // Zapas: film bez danych (readyState 0) mimo braku reklamy przez ponad 1,2 s
+  let stuckSince = 0;
+  setInterval(() => {
+    if (variant < 0 || !location.pathname.startsWith("/watch") || document.hidden) { stuckSince = 0; return; }
     const p = document.getElementById("movie_player");
-    const lv = levels();
-    if (!p || !lv.length) return false;
-    const top = lv[0];
-    const fast = off("ramp") ? top : lv.find((x) => RANK.indexOf(x) <= RANK.indexOf("hd1080")) || top;
-    const q = mode === "fast" ? fast : top;
-    try { p.setPlaybackQualityRange(q, q); lastSet = performance.now(); } catch (_) { return false; }
-    return true;
-  };
-  const begin = () => {
-    if (off("best")) return;
-    if (performance.now() - lastSet < 2500) return; // ignoruj zdarzenia wywołane naszą własną zmianą jakości
-    clearInterval(pollT); clearTimeout(upT);
-    let tries = 0;
-    pollT = setInterval(() => { if (apply("fast") || ++tries > 40) clearInterval(pollT); }, 80);
-  };
-  const upgrade = () => {
-    if (off("best")) return;
-    clearTimeout(upT);
-    upT = setTimeout(() => apply("best"), 1500);
-  };
-  for (const ev of ["loadstart", "seeking"]) {
-    document.addEventListener(ev, (e) => { if (e.target.tagName === "VIDEO") begin(); }, true);
-  }
-  for (const ev of ["playing", "seeked"]) {
-    document.addEventListener(ev, (e) => { if (e.target.tagName === "VIDEO") upgrade(); }, true);
-  }
+    const v = p && p.querySelector("video");
+    if (!p || !v || typeof p.getPlayerState !== "function") return;
+    const st = p.getPlayerState();
+    const stuck = !p.classList.contains("ad-showing") && v.readyState === 0 && (st === -1 || st === 3);
+    if (!stuck) { stuckSince = 0; return; }
+    if (!stuckSince) { stuckSince = performance.now(); return; }
+    if (performance.now() - stuckSince >= 1200) { stuckSince = 0; reload("wd"); }
+  }, 200);
 
   // Diagnostyka czasu startu (performance.getEntriesByType("mark"))
   for (const ev of ["loadstart", "loadedmetadata", "canplay", "playing", "waiting"]) {

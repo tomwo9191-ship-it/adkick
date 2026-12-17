@@ -8,3 +8,7 @@ wp.pl,money.pl,o2.pl,pudelek.pl,abczdrowie.pl,dobreprogramy.pl,parenting.pl,foto
 wp.pl,money.pl,o2.pl,pudelek.pl,abczdrowie.pl,dobreprogramy.pl,parenting.pl,fotoblogia.pl,kafeteria.pl,polygamia.pl,gadzetomania.pl,autokult.pl##.wp-fullpage-screening:style(background: none !important; padding-top: 0 !important)
 ! --- WP: boksy z etykietą "REKLAMA" / "AUTOPROMOCJA" (np. 300x600 po prawej)
 wp.pl,money.pl,o2.pl,pudelek.pl,abczdrowie.pl,dobreprogramy.pl,parenting.pl,fotoblogia.pl,kafeteria.pl,polygamia.pl,gadzetomania.pl,autokult.pl##div:has(> span:has-text(/^\s*(AUTOPROMOCJA|REKLAMA)\s*$/))
+! --- WP: reklama w tle sekcji strony głównej (warstwa .wp-bg-layer-inner z etykietą "REKLAMA")
+wp.pl,money.pl,o2.pl,pudelek.pl,abczdrowie.pl,dobreprogramy.pl,parenting.pl,fotoblogia.pl,kafeteria.pl,polygamia.pl,gadzetomania.pl,autokult.pl##.wp-bg-layer-inner > *
+! --- WP: linki sponsorowane w stopce (etykieta "REKLAMA")
+wp.pl,money.pl,o2.pl,pudelek.pl,abczdrowie.pl,dobreprogramy.pl,parenting.pl,fotoblogia.pl,kafeteria.pl,polygamia.pl,gadzetomania.pl,autokult.pl##li:has(> .wp-footer-tab-sponsor)

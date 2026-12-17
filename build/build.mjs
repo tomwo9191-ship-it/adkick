@@ -70,6 +70,7 @@ const PROC = /:(-abp-has|-abp-contains|has-text|contains|matches-css|matches-css
 const toExt = (sel) => {
   let m;
   if (/:(remove-attr|remove-class|watch-attr|others|min-text-length|matches-path|matches-media)\(/.test(sel)) return null;
+  sel = sel.replace(/:xpath\(\s*(["'])(.*)\1\s*\)/g, ":xpath($2)"); // uBO: :xpath("…") → ExtendedCss: :xpath(…)
   if ((m = /^(.*):style\((.*)\)$/.exec(sel))) return m[1] + " { " + m[2] + " }";
   if ((m = /^(.*):remove\(\)$/.exec(sel))) return m[1] + " { remove: true; }";
   return sel + " { display: none !important; }";
