@@ -2,16 +2,16 @@
 ! Składnia uBlock Origin. Wczytywane przy każdej budowie (build.mjs / update.mjs), nie jest nadpisywane.
 !
 ! --- WP (wp.pl, money.pl, o2.pl, pudelek.pl …): reklama "screening" – baner na górze + tapeta po bokach
-wp.pl,money.pl,o2.pl,pudelek.pl,abczdrowie.pl,dobreprogramy.pl,parenting.pl,fotoblogia.pl,kafeteria.pl,polygamia.pl,gadzetomania.pl,autokult.pl##.wp-fullpage-screening-slot
-wp.pl,money.pl,o2.pl,pudelek.pl,abczdrowie.pl,dobreprogramy.pl,parenting.pl,fotoblogia.pl,kafeteria.pl,polygamia.pl,gadzetomania.pl,autokult.pl##.wp-fullpage-screening-wallpaper
-wp.pl,money.pl,o2.pl,pudelek.pl,abczdrowie.pl,dobreprogramy.pl,parenting.pl,fotoblogia.pl,kafeteria.pl,polygamia.pl,gadzetomania.pl,autokult.pl##[class*="wp-screening-placeholder"]
-wp.pl,money.pl,o2.pl,pudelek.pl,abczdrowie.pl,dobreprogramy.pl,parenting.pl,fotoblogia.pl,kafeteria.pl,polygamia.pl,gadzetomania.pl,autokult.pl##.wp-fullpage-screening:style(background: none !important; padding-top: 0 !important)
+wp.pl,money.pl,o2.pl,pudelek.pl,abczdrowie.pl,dobreprogramy.pl,parenting.pl,fotoblogia.pl,kafeteria.pl,polygamia.pl,gadzetomania.pl,autokult.pl,jastrzabpost.pl,komorkomania.pl,pysznosci.pl,wawalove.pl,totalmoney.pl##.wp-fullpage-screening-slot
+wp.pl,money.pl,o2.pl,pudelek.pl,abczdrowie.pl,dobreprogramy.pl,parenting.pl,fotoblogia.pl,kafeteria.pl,polygamia.pl,gadzetomania.pl,autokult.pl,jastrzabpost.pl,komorkomania.pl,pysznosci.pl,wawalove.pl,totalmoney.pl##.wp-fullpage-screening-wallpaper
+wp.pl,money.pl,o2.pl,pudelek.pl,abczdrowie.pl,dobreprogramy.pl,parenting.pl,fotoblogia.pl,kafeteria.pl,polygamia.pl,gadzetomania.pl,autokult.pl,jastrzabpost.pl,komorkomania.pl,pysznosci.pl,wawalove.pl,totalmoney.pl##[class*="wp-screening-placeholder"]
+wp.pl,money.pl,o2.pl,pudelek.pl,abczdrowie.pl,dobreprogramy.pl,parenting.pl,fotoblogia.pl,kafeteria.pl,polygamia.pl,gadzetomania.pl,autokult.pl,jastrzabpost.pl,komorkomania.pl,pysznosci.pl,wawalove.pl,totalmoney.pl##.wp-fullpage-screening:style(background: none !important; padding-top: 0 !important)
 ! --- WP: boksy z etykietą "REKLAMA" / "AUTOPROMOCJA" (np. 300x600 po prawej)
-wp.pl,money.pl,o2.pl,pudelek.pl,abczdrowie.pl,dobreprogramy.pl,parenting.pl,fotoblogia.pl,kafeteria.pl,polygamia.pl,gadzetomania.pl,autokult.pl##div:has(> span:has-text(/^\s*(AUTOPROMOCJA|REKLAMA)\s*$/))
+wp.pl,money.pl,o2.pl,pudelek.pl,abczdrowie.pl,dobreprogramy.pl,parenting.pl,fotoblogia.pl,kafeteria.pl,polygamia.pl,gadzetomania.pl,autokult.pl,jastrzabpost.pl,komorkomania.pl,pysznosci.pl,wawalove.pl,totalmoney.pl##div:has(> span:has-text(/^\s*(AUTOPROMOCJA|REKLAMA)\s*$/))
 ! --- WP: reklama w tle sekcji strony głównej (warstwa .wp-bg-layer-inner z etykietą "REKLAMA")
-wp.pl,money.pl,o2.pl,pudelek.pl,abczdrowie.pl,dobreprogramy.pl,parenting.pl,fotoblogia.pl,kafeteria.pl,polygamia.pl,gadzetomania.pl,autokult.pl##.wp-bg-layer-inner > *
+wp.pl,money.pl,o2.pl,pudelek.pl,abczdrowie.pl,dobreprogramy.pl,parenting.pl,fotoblogia.pl,kafeteria.pl,polygamia.pl,gadzetomania.pl,autokult.pl,jastrzabpost.pl,komorkomania.pl,pysznosci.pl,wawalove.pl,totalmoney.pl##.wp-bg-layer-inner > *
 ! --- WP: linki sponsorowane w stopce (etykieta "REKLAMA")
-wp.pl,money.pl,o2.pl,pudelek.pl,abczdrowie.pl,dobreprogramy.pl,parenting.pl,fotoblogia.pl,kafeteria.pl,polygamia.pl,gadzetomania.pl,autokult.pl##li:has(> .wp-footer-tab-sponsor)
+wp.pl,money.pl,o2.pl,pudelek.pl,abczdrowie.pl,dobreprogramy.pl,parenting.pl,fotoblogia.pl,kafeteria.pl,polygamia.pl,gadzetomania.pl,autokult.pl,jastrzabpost.pl,komorkomania.pl,pysznosci.pl,wawalove.pl,totalmoney.pl##li:has(> .wp-footer-tab-sponsor)
 ! --- TVN24: puste ramki reklamowe (custom element <ad-placeholder>) zostawiały białe pasy
 tvn24.pl,tvn.pl##ad-placeholder
 ! --- Ringier Axel Springer (Onet i in.): wyskakujące okna Piano (oferty Premium, newslettery) + odblokowanie przewijania

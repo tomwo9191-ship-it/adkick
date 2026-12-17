@@ -65,17 +65,10 @@ function speedUp() {
   }, { passive: true, capture: true });
   document.addEventListener("mouseout", () => clearTimeout(timer), { passive: true, capture: true });
 
-  // 2) Leniwe ładowanie obrazów i ramek poza ekranem + dekodowanie w tle (w miarę możliwości)
-  const lazy = (el) => {
-    if (el.tagName === "IMG" || el.tagName === "IFRAME") {
-      if (!el.hasAttribute("loading")) {
-        const r = el.getBoundingClientRect();
-        if (r.top > innerHeight * 1.5) el.loading = "lazy";
-      }
-      if (el.tagName === "IMG" && !el.hasAttribute("decoding")) el.decoding = "async";
-    }
-  };
-  const scan = (root) => { root.querySelectorAll && root.querySelectorAll("img, iframe").forEach(lazy); };
+  // 2) Dekodowanie obrazów w tle. Bez mierzenia położenia (getBoundingClientRect wymuszał przeliczanie
+  //    układu przy każdym obrazie i pobieranie go z kontekstu wtyczki – podwójne pobieranie i ostrzeżenia w Chrome).
+  const lazy = (el) => { if (el.tagName === "IMG" && !el.hasAttribute("decoding")) el.decoding = "async"; };
+  const scan = (root) => { root.querySelectorAll && root.querySelectorAll("img").forEach(lazy); };
   new MutationObserver((muts) => {
     for (const m of muts) for (const n of m.addedNodes) if (n.nodeType === 1) { lazy(n); scan(n); }
   }).observe(document.documentElement, { childList: true, subtree: true });
@@ -104,7 +97,7 @@ function speedUp() {
   //    i nie pozwól, by klik trafił w reklamę (otwiera stronę reklamodawcy).
   // Tylko portale WP (tam są te odtwarzacze) – wcześniej działało co 80 ms na każdej stronie i zmuszało
   // przeglądarkę do przeliczania układu strony (odczyt innerText).
-  if (/(^|\.)(wp|money|o2|pudelek|abczdrowie|dobreprogramy|parenting|fotoblogia|kafeteria|polygamia|gadzetomania|autokult|sportowefakty)\.pl$/.test(location.hostname)) (function adSkipper() {
+  if (/(^|\.)(wp|money|o2|pudelek|abczdrowie|dobreprogramy|parenting|fotoblogia|kafeteria|polygamia|gadzetomania|autokult|sportowefakty|jastrzabpost|komorkomania|pysznosci|wawalove|totalmoney)\.pl$/.test(location.hostname)) (function adSkipper() {
     const PL = ".wp-player,wpp-sticky,[class*='player' i]";
     const SKIP = /^\s*(pomi[ńn]( reklam[ęe])?|skip( ad)?s?)(\s*[›>»]+)?\s*$/i;
     const PROMO = /reklama do \d+\s*sek|mo[żz]esz pomin|pomi[ńn]\s+reklam|skip ad/i;
@@ -146,7 +139,7 @@ function speedUp() {
   // 7) Plansza reklamowa WP na cały ekran ("REKLAMA: Przekierowanie za N sekund" + "Przejdź teraz"):
   //    kliknij "Przejdź teraz" (pominięcie planszy); gdy plansza nie zniknie – ukryj ją.
   //    Diagnostyka: JSON.parse(localStorage.ytx_ws) – budowa ostatnio złapanych plansz.
-  if (window.top === window && /(^|\.)(wp|money|o2|pudelek|abczdrowie|dobreprogramy|parenting|fotoblogia|kafeteria|polygamia|gadzetomania|autokult)\.pl$/.test(location.hostname)) {
+  if (window.top === window && /(^|\.)(wp|money|o2|pudelek|abczdrowie|dobreprogramy|parenting|fotoblogia|kafeteria|polygamia|gadzetomania|autokult|jastrzabpost|komorkomania|pysznosci|wawalove|totalmoney)\.pl$/.test(location.hostname)) {
     const done = new WeakSet();
     const XP = "//*[not(self::script or self::style or self::noscript or self::template)][contains(text(),'rzekierowanie za')]";
     const SKIPTXT = /przejd[źz]\s*(teraz|do (serwisu|strony))|pomi[ńn]|zamknij/i;
@@ -204,7 +197,7 @@ function speedUp() {
   }
 
   // 6) Puste sloty reklamowe (zablokowana reklama zostawia białą dziurę): zwiń je.
-  if (window.top === window && /(^|\.)(wp|money|o2|pudelek|abczdrowie|dobreprogramy|parenting|fotoblogia|kafeteria|polygamia|gadzetomania|autokult)\.pl$/.test(location.hostname)) {
+  if (window.top === window && /(^|\.)(wp|money|o2|pudelek|abczdrowie|dobreprogramy|parenting|fotoblogia|kafeteria|polygamia|gadzetomania|autokult|jastrzabpost|komorkomania|pysznosci|wawalove|totalmoney)\.pl$/.test(location.hostname)) {
     const SLOT = '.rail-container,[class*="wp-screening-placeholder"],[class*="nav-header-height"][class*="sticky"]';
     const empty = (e) => {
       if ((e.innerText || "").trim().length) return false;
@@ -229,7 +222,7 @@ function speedUp() {
   //    znajdź etykietę "Reklama"/"Sponsorowane", ukryj kontener z obrazem/ramką i zwiń puste opakowania.
   //    WP: także etykiety ukryte przez stronę (display:none) i "AUTOPROMOCJA"; reklama obok etykiety (rodzeństwo).
   if (window.top === window) {
-    const WPH = /(^|\.)(wp|money|o2|pudelek|abczdrowie|dobreprogramy|parenting|fotoblogia|kafeteria|polygamia|gadzetomania|autokult)\.pl$/.test(location.hostname);
+    const WPH = /(^|\.)(wp|money|o2|pudelek|abczdrowie|dobreprogramy|parenting|fotoblogia|kafeteria|polygamia|gadzetomania|autokult|jastrzabpost|komorkomania|pysznosci|wawalove|totalmoney)\.pl$/.test(location.hostname);
     const LABEL = WPH ? /^\s*(reklama|sponsorowane|sponsored|advertisement|autopromocja)\s*$/i : /^\s*(reklama|sponsorowane|sponsored|advertisement)\s*$/i;
     const PLAYER = '.wp-player,wpp-sticky,.video-placeholder,[class*="player" i],[id*="player" i],[class*="video" i],[class*="wideo" i],[data-testid*="player" i]';
     const SKIPZONE = 'header,nav,footer,[id*="services" i],[class*="menu" i],[class*="footer" i],a[href]';

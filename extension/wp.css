@@ -8,3 +8,6 @@
 #bottom-sticky-container:not(:has(video)) { display: none !important; }
 /* sekcja "ofert" złożona wyłącznie z materiałów sponsorowanych */
 .wp-offers-section:has(.wp-teaser-sponsored-label) { display: none !important; }
+/* okno "Zanim wyjdziesz… / Może jeszcze jeden artykuł?" przy zbliżeniu kursora do krawędzi + jego blokada przewijania */
+.exit-popup, [data-exit-popup] { display: none !important; }
+html:has(.exit-popup-visible), body.wp-scroll-lock:has(.exit-popup-visible) { overflow: auto !important; }

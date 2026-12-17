@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AdKick",
-  "version": "3.5.0",
+  "version": "3.6.0",
   "description": "Blokuje reklamy i śledzenie na wszystkich stronach (EasyList, polskie filtry, uBlock), usuwa reklamy z YouTube i przyspiesza ładowanie. Aktualizuje się sama.",
   "permissions": [
     "declarativeNetRequest",
@@ -102,7 +102,12 @@
         "*://*.fotoblogia.pl/*",
         "*://*.gadzetomania.pl/*",
         "*://*.autokult.pl/*",
-        "*://*.polygamia.pl/*"
+        "*://*.polygamia.pl/*",
+        "*://*.jastrzabpost.pl/*",
+        "*://*.komorkomania.pl/*",
+        "*://*.pysznosci.pl/*",
+        "*://*.wawalove.pl/*",
+        "*://*.totalmoney.pl/*"
       ],
       "js": [
         "wpadv.js"
@@ -124,7 +129,12 @@
         "*://*.fotoblogia.pl/*",
         "*://*.gadzetomania.pl/*",
         "*://*.autokult.pl/*",
-        "*://*.polygamia.pl/*"
+        "*://*.polygamia.pl/*",
+        "*://*.jastrzabpost.pl/*",
+        "*://*.komorkomania.pl/*",
+        "*://*.pysznosci.pl/*",
+        "*://*.wawalove.pl/*",
+        "*://*.totalmoney.pl/*"
       ],
       "js": [
         "wpfast.js"
