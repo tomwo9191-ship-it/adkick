@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<style>
+  :root { color-scheme: light dark; --bg:#1f1f1f; --fg:#f2f2f2; --mut:#a8a8a8; --line:#333; --acc:#d4a843; --off:#c0504d; }
+  @media (prefers-color-scheme: light) { :root { --bg:#fafafa; --fg:#1d1d1d; --mut:#666; --line:#e2e2e2; } }
+  body { margin:0; width:280px; font:13px/1.4 system-ui, "Segoe UI", sans-serif; background:var(--bg); color:var(--fg); }
+  header { padding:12px 14px 10px; border-bottom:1px solid var(--line); }
+  h1 { margin:0; font-size:14px; font-weight:600; }
+  #site { color:var(--mut); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .count { padding:14px; display:flex; align-items:baseline; gap:8px; border-bottom:1px solid var(--line); }
+  #n { font-size:28px; font-weight:700; font-variant-numeric:tabular-nums; color:var(--acc); }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 14px; }
+  .row + .row { border-top:1px solid var(--line); }
+  .row small { display:block; color:var(--mut); font-size:11.5px; }
+  button.sw { flex:none; width:40px; height:22px; border-radius:11px; border:0; background:#555; position:relative; cursor:pointer; }
+  button.sw::after { content:""; position:absolute; top:3px; left:3px; width:16px; height:16px; border-radius:50%; background:#fff; transition:left .15s; }
+  button.sw[aria-checked="true"] { background:var(--acc); }
+  button.sw[aria-checked="true"]::after { left:21px; }
+  button.sw:focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
+  button.sw:disabled { opacity:.4; cursor:default; }
+  #health { padding:10px 14px 12px; border-top:1px solid var(--line); font-size:12px; color:var(--mut); }
+  #health div + div { margin-top:3px; }
+  #health .warn { color:var(--off); font-weight:600; }
+  #note { display:none; margin:0 14px 12px; padding:8px 10px; border-radius:6px; background:rgba(212,168,67,.15); font-size:12px; }
+  #note button { margin-top:6px; padding:4px 10px; border:0; border-radius:4px; background:var(--acc); color:#1d1d1d; font-weight:600; cursor:pointer; }
+</style>
+</head>
+<body>
+  <header><h1>Czysty Odtwarzacz</h1><div id="site">–</div></header>
+  <div class="count" id="countRow"><span id="n">0</span><span>zablokowanych zapytań na tej karcie</span></div>
+  <div class="row">
+    <div><span>Blokuj na tej stronie</span><small id="siteHint">Wyłącz, jeśli strona źle działa</small></div>
+    <button class="sw" id="here" role="switch" aria-checked="true" aria-label="Blokuj na tej stronie"></button>
+  </div>
+  <div class="row">
+    <div><span>Blokowanie wszędzie</span><small>Główny wyłącznik</small></div>
+    <button class="sw" id="all" role="switch" aria-checked="true" aria-label="Blokowanie wszędzie"></button>
+  </div>
+  <div id="health"><div id="hFilters">Filtry: –</div><div id="hYt" hidden></div></div>
+  <div id="note">Zmiana zadziała po odświeżeniu strony.<br><button id="reload">Odśwież teraz</button></div>
+  <script src="popup.js"></script>
+</body>
+</html>

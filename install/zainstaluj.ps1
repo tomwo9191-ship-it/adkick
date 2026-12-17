@@ -1,0 +1,42 @@
+# Czysty Odtwarzacz - instalacja dla Chrome / Edge / Brave / Opera (Windows 10/11)
+# Uruchom w PowerShell:  irm __PAGES__/zainstaluj.ps1 | iex
+# Co robi: pobiera wtyczke do %LOCALAPPDATA%\CzystyOdtwarzacz\wtyczka, dodaje zadanie w Harmonogramie zadan,
+# ktore co 3 godziny sprawdza i pobiera nowa wersje (wtyczka sama sie potem przeladowuje).
+# Odinstalowanie: irm __PAGES__/odinstaluj.ps1 | iex
+$ErrorActionPreference = 'Stop'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$Base = '__PAGES__'
+$Dir = Join-Path $env:LOCALAPPDATA 'CzystyOdtwarzacz'
+$Ext = Join-Path $Dir 'wtyczka'
+$Task = 'Czysty Odtwarzacz - aktualizacja'
+
+Write-Host ''
+Write-Host 'Czysty Odtwarzacz - instalacja' -ForegroundColor Yellow
+New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+Set-Content -Path (Join-Path $Dir 'adres.txt') -Value $Base -Encoding ASCII
+Invoke-WebRequest "$Base/aktualizuj.ps1" -OutFile (Join-Path $Dir 'aktualizuj.ps1') -UseBasicParsing
+
+Write-Host 'Pobieram najnowsza wersje...'
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Dir 'aktualizuj.ps1')
+if (-not (Test-Path (Join-Path $Ext 'manifest.json'))) { throw "Nie udalo sie pobrac wtyczki. Szczegoly: $Dir\aktualizacje.log" }
+
+# Automatyczne aktualizacje: co 3 godziny i po zalogowaniu (bez okna)
+$arg = "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$Dir\aktualizuj.ps1`""
+$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arg
+$t1 = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(10) -RepetitionInterval (New-TimeSpan -Hours 3)
+$t2 = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+$t2.Delay = 'PT3M'
+$set = New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfNetworkAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 20) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
+Register-ScheduledTask -TaskName $Task -Description 'Pobiera nowe wersje wtyczki Czysty Odtwarzacz' -Action $action -Trigger @($t1, $t2) -Settings $set -Force | Out-Null
+
+Set-Clipboard -Value $Ext
+Write-Host ''
+Write-Host 'Gotowe. Zostal jeden krok w przegladarce (tylko raz):' -ForegroundColor Green
+Write-Host '  1. Otworz strone rozszerzen:  chrome://extensions  (Edge: edge://extensions)'
+Write-Host '  2. Wlacz "Tryb dewelopera" (przelacznik w rogu strony)'
+Write-Host '  3. Kliknij "Zaladuj rozpakowane" i wklej sciezke (jest juz w schowku, Ctrl+V):'
+Write-Host "     $Ext" -ForegroundColor Cyan
+Write-Host '  4. Przypnij ikone wtyczki przy pasku adresu.'
+Write-Host 'Dalej wtyczka aktualizuje sie sama.'
+try { Start-Process 'chrome.exe' 'chrome://extensions' } catch { try { Start-Process 'msedge.exe' 'edge://extensions' } catch {} }
+Start-Process explorer.exe $Dir

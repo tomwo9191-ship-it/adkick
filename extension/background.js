@@ -1,0 +1,229 @@
+// Service worker: kosmetyka (ukrywanie reklam) wstrzykiwana tylko gdy pasuje do strony, pauza na stronie,
+// globalny wyłącznik i licznik blokad na ikonie.
+// wszystkie zestawy reguł z manifestu (listy są dzielone na części: easylist_1, easylist_2…)
+const RULESETS = (chrome.runtime.getManifest().declarative_net_request?.rule_resources || []).map((r) => r.id);
+const dnr = chrome.declarativeNetRequest;
+
+// ---------- Dane kosmetyki (ładowane leniwie po wybudzeniu) ----------
+let dataP = null;
+const getJSON = (f) => fetch(chrome.runtime.getURL(f)).then((r) => (f.endsWith(".css") ? r.text() : r.json())).catch(() => (f.endsWith(".css") ? "" : {}));
+const loadData = () =>
+  (dataP ||= Promise.all(["cosmetic-hosts.json", "generic-index.json", "cosmetic-except.json", "generic.css", "extra.css", "cosmetic-proc.json"].map(getJSON))
+    .then(([hosts, idx, exc, always, extra, proc]) => ({ hosts, idx, exc, always: always + "\n" + extra, proc })));
+
+const suffixes = (host) => {
+  const p = String(host || "").toLowerCase().split(".");
+  const out = [];
+  for (let i = 0; i < p.length - 1; i++) out.push(p.slice(i).join("."));
+  return out;
+};
+const exceptionsFor = (d, host) => {
+  const ex = new Set();
+  for (const h of suffixes(host)) for (const s of d.exc[h] || []) ex.add(s);
+  return ex;
+};
+const rule = (sels) => sels.map((s) => s + "{display:none!important}").join("\n");
+
+// ---------- Pauza (strony wyłączone przez użytkownika) i globalny wyłącznik ----------
+let stateP = null;
+const loadState = () => (stateP ||= chrome.storage.local.get({ paused: [], off: false }).then((s) => ({ paused: new Set(s.paused), off: !!s.off })));
+const isPaused = async (host) => {
+  const s = await loadState();
+  return s.off || suffixes(host).some((h) => s.paused.has(h));
+};
+const PAUSE_BASE = 1000; // id reguł dynamicznych pauzy
+const syncPauseRules = async () => {
+  const s = await loadState();
+  const old = (await dnr.getDynamicRules()).filter((r) => r.id >= PAUSE_BASE).map((r) => r.id);
+  const add = [...s.paused].map((h, i) => ({
+    id: PAUSE_BASE + i,
+    priority: 100000,
+    action: { type: "allowAllRequests" },
+    condition: { requestDomains: [h], resourceTypes: ["main_frame", "sub_frame"] },
+  }));
+  await dnr.updateDynamicRules({ removeRuleIds: old, addRules: add });
+};
+const saveState = async () => {
+  const s = await loadState();
+  await chrome.storage.local.set({ paused: [...s.paused], off: s.off });
+};
+const siteOf = (host) => String(host || "").toLowerCase().replace(/^www\./, "");
+
+// ---------- Wstrzykiwanie CSS (origin USER: strona nie nadpisze ani nie usunie) ----------
+const inject = async (sender, css) => {
+  if (!css) return "";
+  const target = { tabId: sender.tab.id };
+  if (sender.documentId) target.documentIds = [sender.documentId];
+  else target.frameIds = [sender.frameId || 0];
+  try {
+    await chrome.scripting.insertCSS({ target, css, origin: "USER" });
+    return "";
+  } catch (_) {
+    return css; // awaryjnie: skrypt treści doda <style>
+  }
+};
+
+const injectProc = async (sender, rules) => {
+  const target = { tabId: sender.tab.id };
+  if (sender.documentId) target.documentIds = [sender.documentId];
+  else target.frameIds = [sender.frameId || 0];
+  try {
+    await chrome.scripting.executeScript({ target, files: ["lib/extended-css.js"], injectImmediately: true });
+    await chrome.scripting.executeScript({
+      target, injectImmediately: true, args: [rules],
+      func: (rules) => {
+        if (self.__ytxExt || typeof ExtendedCss !== "function") return;
+        const ok = rules.filter((r) => { try { return ExtendedCss.validate(r.slice(0, r.lastIndexOf("{")).trim()).ok; } catch (_) { return false; } });
+        if (!ok.length) return;
+        try { self.__ytxExt = new ExtendedCss({ cssText: ok.join("\n") }); self.__ytxExt.apply(); } catch (_) {}
+      },
+    });
+  } catch (_) {}
+};
+
+// Pamięć CSS ostatnich ~300 stron (czytana przez cosmetic.js bez budzenia service workera)
+const CACHE_MAX = 300;
+const remember = async (host, css) => {
+  try {
+    const k = "c:" + host;
+    const { cidx = [], [k]: old } = await chrome.storage.local.get(["cidx", k]);
+    if (old === css) return;
+    const idx = cidx.filter((h) => h !== host);
+    idx.push(host);
+    const drop = idx.length > CACHE_MAX ? idx.splice(0, idx.length - CACHE_MAX) : [];
+    if (drop.length) await chrome.storage.local.remove(drop.map((h) => "c:" + h));
+    await chrome.storage.local.set({ cidx: idx, [k]: css });
+  } catch (_) {}
+};
+const forgetAll = async () => {
+  const { cidx = [] } = await chrome.storage.local.get("cidx");
+  await chrome.storage.local.remove([...cidx.map((h) => "c:" + h), "cidx"]);
+};
+
+const onInit = async (msg, sender) => {
+  const host = String(msg.host || "");
+  if (await isPaused(host)) return { paused: true };
+  const d = await loadData();
+  const ex = exceptionsFor(d, host);
+  const sel = [];
+  for (const h of suffixes(host)) for (const s of d.hosts[h] || []) if (!ex.has(s)) sel.push(s);
+  const css = (msg.hostOnly ? "" : d.always + "\n") + rule(sel); // YouTube: tylko reguły dla domeny
+  const res = { paused: false, css: await inject(sender, css) };
+  remember(host, css);
+  // Reguły proceduralne (np. "ukryj blok z napisem REKLAMA") – biblioteka AdGuard ExtendedCss, tylko gdy są dla tej domeny
+  const pr = [];
+  for (const h of suffixes(host)) for (const r of d.proc[h] || []) pr.push(r);
+  if (pr.length) injectProc(sender, pr);
+  return res;
+};
+
+const onGeneric = async (msg, sender) => {
+  const d = await loadData();
+  const ex = exceptionsFor(d, msg.host);
+  const sel = [];
+  for (const t of msg.toks || []) {
+    const kind = t[0], name = t.slice(1);
+    const list = (kind === "i" ? d.idx.i : d.idx.c)[name];
+    if (!list || !Object.prototype.hasOwnProperty.call(kind === "i" ? d.idx.i : d.idx.c, name)) continue;
+    for (const v of list) {
+      const s = v === 1 ? (kind === "i" ? "#" : ".") + name : v;
+      if (!ex.has(s)) sel.push(s);
+    }
+  }
+  if (!sel.length) return { n: 0 };
+  return { n: sel.length, css: await inject(sender, rule(sel)) };
+};
+
+const status = async (host) => {
+  const s = await loadState();
+  const site = siteOf(host);
+  return {
+    site,
+    off: s.off,
+    paused: suffixes(host).some((h) => s.paused.has(h)),
+    rulesets: await dnr.getEnabledRulesets(),
+    stamp: await readFile("build-stamp.json"),
+    check: await readFile("update-check.json"),
+  };
+};
+
+chrome.runtime.onMessage.addListener((msg, sender, send) => {
+  if (!msg) return;
+  const reply = (p) => { p.then(send, (e) => send({ ok: false, e: String(e) })); return true; };
+  switch (msg.type) {
+    case "ytx-init": return reply(onInit(msg, sender));
+    case "ytx-gen": return reply(onGeneric(msg, sender));
+    case "ytx-status": return reply(status(msg.host));
+    case "ytx-pause":
+      return reply((async () => {
+        const s = await loadState();
+        const site = siteOf(msg.host);
+        if (!site) return status(msg.host);
+        if (msg.on) s.paused.add(site);
+        else for (const h of suffixes(msg.host)) s.paused.delete(h);
+        await saveState();
+        await syncPauseRules();
+        await forgetAll();
+        return status(msg.host);
+      })());
+    case "ytx-off":
+      return reply((async () => {
+        const s = await loadState();
+        s.off = !!msg.on;
+        await saveState();
+        await dnr.updateEnabledRulesets(s.off ? { disableRulesetIds: RULESETS } : { enableRulesetIds: RULESETS });
+        await forgetAll();
+        return status(msg.host);
+      })());
+    case "ytx-dnr": { // zgodność z poprzednim mostem diagnostycznym na YouTube
+      const act = msg.on === undefined ? Promise.resolve() : dnr.updateEnabledRulesets(msg.on ? { enableRulesetIds: RULESETS } : { disableRulesetIds: RULESETS });
+      return reply(act.then(async () => ({ ok: true, free: await dnr.getAvailableStaticRuleCount(), enabled: await dnr.getEnabledRulesets() })));
+    }
+  }
+});
+
+// ---------- Samonaprawa i samoaktualizacja ----------
+// update.mjs (Harmonogram zadań) podmienia pliki filtrów i zapisuje build-stamp.json. Wtyczka co 30 min
+// sprawdza znacznik i przeładowuje się (gdy nie korzystasz z komputera albo najpóźniej po 6 h),
+// bo Chrome wczytuje nowe reguły sieciowe tylko przy przeładowaniu.
+const readFile = (f) => fetch(chrome.runtime.getURL(f), { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+const checkUpdate = async (atStartup) => {
+  const stamp = await readFile("build-stamp.json");
+  if (!stamp || !stamp.version) return;
+  const { loadedStamp, pendingSince } = await chrome.storage.local.get({ loadedStamp: "", pendingSince: 0 });
+  if (stamp.version === loadedStamp) return;
+  const since = pendingSince || Date.now();
+  if (!pendingSince) await chrome.storage.local.set({ pendingSince: since });
+  const idle = await chrome.idle.queryState(120).catch(() => "active");
+  if (atStartup || idle !== "active" || Date.now() - since > 6 * 3600e3) {
+    await chrome.storage.local.set({ loadedStamp: stamp.version, pendingSince: 0 });
+    chrome.runtime.reload();
+  }
+};
+// Strażnik: reguły blokady mają być włączone (chyba że wyłączyłeś je w okienku), pauzy zsynchronizowane
+const selfHeal = async () => {
+  const s = await loadState();
+  if (!s.off) {
+    const on = await dnr.getEnabledRulesets();
+    const missing = RULESETS.filter((r) => !on.includes(r));
+    if (missing.length) await dnr.updateEnabledRulesets({ enableRulesetIds: missing }).catch(() => {});
+  }
+  await syncPauseRules().catch(() => {});
+};
+const setup = async (reason) => {
+  // Licznik zablokowanych zapytań na ikonie (liczy Chrome, bez podglądania ruchu przez wtyczkę)
+  try { dnr.setExtensionActionOptions({ displayActionCountAsBadgeText: true }).catch(() => {}); } catch (_) {} // Firefox: bywa niedostępne
+  try { chrome.action.setBadgeBackgroundColor({ color: "#3a3a3a" }).catch(() => {}); } catch (_) {}
+  chrome.alarms.create("ytx-maint", { periodInMinutes: 30, delayInMinutes: 1 });
+  if (reason === "installed") {
+    await forgetAll(); // nowe filtry = nowy CSS
+    // Właśnie wczytano pliki z dysku (instalacja / przeładowanie) – to jest teraz aktualna wersja
+    const stamp = await readFile("build-stamp.json");
+    await chrome.storage.local.set({ loadedStamp: stamp ? stamp.version : "", pendingSince: 0 });
+  }
+  await selfHeal();
+  if (reason === "startup") await checkUpdate(true);
+};
+chrome.runtime.onInstalled.addListener(() => setup("installed"));
+chrome.runtime.onStartup.addListener(() => setup("startup"));
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === "ytx-maint") selfHeal().then(() => checkUpdate(false)); });

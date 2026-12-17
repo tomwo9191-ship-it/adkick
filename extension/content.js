@@ -1,0 +1,72 @@
+(() => {
+  // Przełączniki diagnostyczne: localStorage.ytx_off = "css,..." wyłącza stylowanie
+  const flags = (localStorage.getItem("ytx_off") || "").split(",");
+  if (flags.includes("css")) document.documentElement.classList.add("ytx-nocss");
+  // Most MAIN -> service worker: window.postMessage({ytx:"dnr", on:true|false})
+  window.addEventListener("message", (e) => {
+    if (e.source === window && e.data && e.data.ytx === "dnr") chrome.runtime.sendMessage({ type: "ytx-dnr", on: e.data.on === undefined ? undefined : !!e.data.on }, (r) => window.postMessage({ ytx: "dnr-result", r }, "*"));
+  });
+  // Kilka pokoleń przycisku "Pomiń" – YouTube często zmienia nazwy klas
+  const SKIP_SEL = [
+    ".ytp-skip-ad-button", ".ytp-ad-skip-button", ".ytp-ad-skip-button-modern", ".ytp-ad-skip-button-container button",
+    ".ytp-ad-skip-button-slot button", "[id^='skip-button'] button", "button[class*='skip-ad' i]", "button[class*='ad-skip' i]",
+  ].join(",");
+  // Licznik zdrowia (okienko wtyczki): reklamy, które mimo blokady dotarły do odtwarzacza i zostały przewinięte
+  const bump = (k) => {
+    try {
+      const d = new Date().toISOString().slice(0, 10);
+      let h = JSON.parse(localStorage.getItem("ytx_health") || "{}");
+      if (h.d !== d) h = { d, strip: 0, ads: 0, skip: 0 };
+      h[k] = (h[k] || 0) + 1;
+      localStorage.setItem("ytx_health", JSON.stringify(h));
+    } catch (_) {}
+  };
+  let saved = null, player = null, video = null;
+
+  // Zapas na reklamę, która mimo wszystko się pojawi
+  const tick = () => {
+    if (!player || !player.isConnected) {
+      player = document.getElementById("movie_player");
+      video = player && player.querySelector("video");
+      if (!player || !video) return;
+    }
+    if (!video.isConnected) video = player.querySelector("video");
+    if (!video) return;
+    if (player.classList.contains("ad-showing") || player.classList.contains("ad-interrupting")) {
+      if (!saved) { saved = { muted: video.muted, rate: video.playbackRate }; bump("ads"); }
+      video.muted = true;
+      video.playbackRate = 16;
+      if (isFinite(video.duration) && video.duration > 0) video.currentTime = video.duration;
+      const sk = document.querySelector(SKIP_SEL);
+      if (sk) { sk.click(); if (!saved.sk) { saved.sk = 1; bump("skip"); } }
+    } else if (saved) {
+      video.muted = saved.muted;
+      video.playbackRate = saved.rate;
+      saved = null;
+    }
+  };
+  // Okienko anty-adblock YouTube ("Blokady reklam są niedozwolone"): zamknij i wznów film
+  const enforcement = () => {
+    const m = document.querySelector("ytd-enforcement-message-view-model");
+    if (!m) return;
+    const dlg = m.closest("tp-yt-paper-dialog, ytd-popup-container > *") || m;
+    dlg.remove();
+    document.querySelectorAll("tp-yt-iron-overlay-backdrop").forEach((b) => b.remove());
+    document.body && document.body.style.removeProperty("overflow");
+    const v = document.querySelector("#movie_player video");
+    if (v && v.paused && v.currentTime > 0) v.play().catch(() => {});
+    bump("enf");
+  };
+  if (!(localStorage.getItem("ytx_off") || "").includes("tick")) setInterval(() => { tick(); enforcement(); }, 400);
+
+  // Pomiar: ile trwa start filmu (konsola F12 → "[YT]")
+  let t0 = performance.now();
+  addEventListener("yt-navigate-start", () => { t0 = performance.now(); });
+  document.addEventListener("playing", (e) => {
+    if (e.target.tagName === "VIDEO") console.log("[YT] start filmu po", Math.round(performance.now() - t0), "ms");
+  }, true);
+
+  const l = document.createElement("link");
+  l.rel = "preconnect"; l.href = "https://i.ytimg.com";
+  document.documentElement.appendChild(l);
+})();

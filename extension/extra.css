@@ -1,0 +1,5 @@
+.wp-screening-placeholder-container,[class*="wp-screening-placeholder"]{display:none!important}
+.ytx-ad [class*="ad-" i],.ytx-ad [class*="advert" i]{opacity:0!important}
+.ytx-ad{position:relative!important}
+.ytx-ad::after{content:"";position:absolute;inset:0;background:#000;z-index:2147483000;pointer-events:none}
+.ytx-ad{background:#000!important}

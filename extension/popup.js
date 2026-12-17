@@ -1,0 +1,68 @@
+const $ = (id) => document.getElementById(id);
+const send = (msg) => new Promise((r) => chrome.runtime.sendMessage(msg, (x) => { void chrome.runtime.lastError; r(x || {}); }));
+let tab, host = "";
+
+const show = (s) => {
+  $("all").setAttribute("aria-checked", String(!s.off));
+  const web = /^https?:/.test(tab?.url || "");
+  $("here").disabled = !web || s.off;
+  $("here").setAttribute("aria-checked", String(web && !s.paused && !s.off));
+  $("site").textContent = web ? s.site : "Ta strona nie jest blokowana";
+  $("siteHint").textContent = s.paused ? "Wstrzymane: reklamy i przyspieszenia wyłączone" : "Wyłącz, jeśli strona źle działa";
+};
+const ago = (iso) => {
+  const h = (Date.now() - new Date(iso)) / 3600e3;
+  return h < 1 ? "przed chwilą" : h < 48 ? Math.round(h) + " godz. temu" : Math.round(h / 24) + " dni temu";
+};
+// Stan: kiedy filtry były aktualizowane i czy automatyczna aktualizacja działa
+const health = (s) => {
+  const el = $("hFilters");
+  if (!s.stamp) { el.textContent = "Filtry: wersja wbudowana (brak automatycznej aktualizacji na tym komputerze)"; return; }
+  const chk = s.check && s.check.checked;
+  const stale = !chk || Date.now() - new Date(chk) > 3 * 86400e3;
+  el.textContent = "Filtry z " + new Date(s.stamp.version).toLocaleDateString("pl-PL") + " · sprawdzone " + (chk ? ago(chk) : "nigdy") + (s.check && !s.check.ok ? " (błąd)" : "");
+  if (stale || (s.check && !s.check.ok)) { el.classList.add("warn"); el.title = (s.check && s.check.msg) || "Automatyczna aktualizacja nie działa"; }
+};
+// YouTube: ile reklam usunięto u źródła, a ile mimo to dotarło do odtwarzacza (wtedy filtry mogą być nieaktualne)
+const ytHealth = async () => {
+  if (!/(^|\.)youtube\.com$/.test(host)) return;
+  try {
+    const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => localStorage.getItem("ytx_health") });
+    const h = JSON.parse(r.result || "{}");
+    const today = new Date().toISOString().slice(0, 10);
+    const v = h.d === today ? h : { strip: 0, ads: 0, skip: 0 };
+    const el = $("hYt");
+    el.hidden = false;
+    el.textContent = "YouTube dziś: usunięte reklamy " + (v.strip || 0) + " · przewinięte " + (v.ads || 0) + (v.enf ? " · okienka anty-adblock " + v.enf : "");
+    if ((v.ads || 0) > 3 && (v.ads || 0) > (v.strip || 0)) el.classList.add("warn");
+  } catch (_) {}
+};
+const changed = () => { $("note").style.display = "block"; };
+
+(async () => {
+  [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  try { host = new URL(tab.url).hostname; } catch (_) {}
+  // Liczba blokad na tej karcie (Chrome udostępnia ją po kliknięciu ikony – uprawnienie activeTab)
+  try {
+    const r = await chrome.declarativeNetRequest.getMatchedRules({ tabId: tab.id });
+    $("n").textContent = String(r.rulesMatchedInfo.length);
+  } catch (_) {
+    $("countRow").style.display = "none";
+  }
+  const s = await send({ type: "ytx-status", host });
+  show(s);
+  health(s);
+  ytHealth();
+})();
+
+$("here").onclick = async () => {
+  const on = $("here").getAttribute("aria-checked") === "true"; // włączone -> wstrzymaj
+  show(await send({ type: "ytx-pause", host, on }));
+  changed();
+};
+$("all").onclick = async () => {
+  const on = $("all").getAttribute("aria-checked") === "true";
+  show(await send({ type: "ytx-off", host, on }));
+  changed();
+};
+$("reload").onclick = () => { chrome.tabs.reload(tab.id); window.close(); };

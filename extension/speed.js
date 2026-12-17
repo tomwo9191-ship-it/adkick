@@ -1,0 +1,266 @@
+// Przyspieszenia dla wszystkich stron (poza YouTube, który ma własny skrypt).
+// Strona wstrzymana w okienku wtyczki (cosmetic.js pyta o to service worker) = nic nie robimy.
+(self.__ytxState || Promise.resolve({})).then((st) => { if (!st.paused) speedUp(); });
+function speedUp() {
+  if (/(^|\.)youtube\.com$/.test(location.hostname)) return;
+  if (navigator.connection && navigator.connection.saveData) return;
+
+  // 1) Prefetch po najechaniu: strona, w którą zaraz klikniesz, jest już pobierana (podobnie jak instant.page)
+  const SKIP = /(log-?out|log-?off|sign-?out|wyloguj|delete|remove|usun|unsubscribe|checkout|cart|koszyk|add-?to|\/add\b|download|\.(zip|exe|msi|dmg|pdf|mp4|rar)(\?|$))/i;
+  const site = (h) => h.split(".").slice(-2).join(".");
+  const sameSite = (h) => site(h) === site(location.hostname);
+  const preconnected = new Set();
+  const preconnect = (origin) => {
+    if (preconnected.has(origin) || preconnected.size >= 30) return;
+    preconnected.add(origin);
+    const l = document.createElement("link");
+    l.rel = "preconnect";
+    l.href = origin;
+    (document.head || document.documentElement).appendChild(l);
+  };
+  // 1a) Chrome: strona tej samej domeny jest w tle w pełni renderowana już przy najechaniu na link
+  //     (Speculation Rules, "moderate" = po ok. 200 ms najechania lub przy wciśnięciu) – kliknięcie otwiera ją natychmiast.
+  const SPEC = !!(window.HTMLScriptElement && HTMLScriptElement.supports && HTMLScriptElement.supports("speculationrules"));
+  if (SPEC && window.top === window) {
+    const NO = ["/*log*out*", "/*logoff*", "/*wylog*", "/*sign*out*", "/*koszyk*", "/*cart*", "/*checkout*", "/*zamow*", "/*delete*",
+      "/*usun*", "/*remove*", "/*unsubscribe*", "/*download*", "/*.pdf", "/*.zip", "/*.exe", "/*.mp4"];
+    const addRules = () => {
+      if (document.querySelector("script[data-ytx-spec]")) return;
+      const sr = document.createElement("script");
+      sr.type = "speculationrules";
+      sr.dataset.ytxSpec = "1";
+      const where = { and: [{ href_matches: "/*" }, { not: { href_matches: NO } },
+        { not: { selector_matches: "[rel~=nofollow], [download], [target=_blank], [data-no-prerender]" } }] };
+      // prefetch = zapas, gdy prerender jest niedostępny (np. oszczędzanie baterii/danych)
+      sr.textContent = JSON.stringify({ prerender: [{ where, eagerness: "moderate" }], prefetch: [{ where, eagerness: "moderate" }] });
+      (document.head || document.documentElement).appendChild(sr);
+    };
+    if (document.head) addRules(); else document.addEventListener("DOMContentLoaded", addRules, { once: true });
+  }
+  const done = new Set();
+  let timer;
+  const prefetch = (url) => {
+    if (done.size >= 25 || done.has(url)) return;
+    done.add(url);
+    const l = document.createElement("link");
+    l.rel = "prefetch";
+    l.href = url;
+    l.as = "document";
+    (document.head || document.documentElement).appendChild(l);
+  };
+  document.addEventListener("mouseover", (e) => {
+    const a = e.target.closest && e.target.closest("a[href]");
+    if (!a || !/^https?:$/.test(a.protocol)) return;
+    if (a.target === "_blank" || a.hasAttribute("download") || SKIP.test(a.href)) return;
+    if (a.origin === location.origin && a.pathname === location.pathname && a.search === location.search) return;
+    clearTimeout(timer);
+    if (a.origin !== location.origin && !sameSite(a.hostname)) {
+      timer = setTimeout(() => preconnect(a.origin), 40); // obca domena: tylko wcześniejsze połączenie
+      return;
+    }
+    if (SPEC && a.origin === location.origin) return; // tę samą domenę obsługuje wstępne renderowanie (1a)
+    timer = setTimeout(() => prefetch(a.href), 60); // ta sama witryna (np. www.wp.pl -> wiadomosci.wp.pl): pełny prefetch
+  }, { passive: true, capture: true });
+  document.addEventListener("mouseout", () => clearTimeout(timer), { passive: true, capture: true });
+
+  // 2) Leniwe ładowanie obrazów i ramek poza ekranem + dekodowanie w tle (w miarę możliwości)
+  const lazy = (el) => {
+    if (el.tagName === "IMG" || el.tagName === "IFRAME") {
+      if (!el.hasAttribute("loading")) {
+        const r = el.getBoundingClientRect();
+        if (r.top > innerHeight * 1.5) el.loading = "lazy";
+      }
+      if (el.tagName === "IMG" && !el.hasAttribute("decoding")) el.decoding = "async";
+    }
+  };
+  const scan = (root) => { root.querySelectorAll && root.querySelectorAll("img, iframe").forEach(lazy); };
+  new MutationObserver((muts) => {
+    for (const m of muts) for (const n of m.addedNodes) if (n.nodeType === 1) { lazy(n); scan(n); }
+  }).observe(document.documentElement, { childList: true, subtree: true });
+  document.addEventListener("DOMContentLoaded", () => scan(document), { once: true });
+
+  // 4) Filmy uruchamiane automatycznie (autoplay) startują wyciszone; dźwięk włączasz sam.
+  //    Film uruchomiony Twoim kliknięciem gra normalnie. Skrypt strony nie może go odciszyć bez Twojej akcji.
+  const userActive = () => !!(navigator.userActivation && navigator.userActivation.isActive);
+  const userUnmuted = new WeakSet();
+  document.addEventListener("play", (e) => {
+    const v = e.target;
+    if (v.tagName !== "VIDEO" || v.muted || userUnmuted.has(v) || userActive()) return;
+    v.__ytxSelf = true;
+    v.muted = true;
+  }, true);
+  document.addEventListener("volumechange", (e) => {
+    const v = e.target;
+    if (v.tagName !== "VIDEO") return;
+    if (v.__ytxSelf) { v.__ytxSelf = false; return; }
+    if (v.muted) return;
+    if (userActive()) userUnmuted.add(v); // odciszyłeś Ty
+    else if (!userUnmuted.has(v) && !v.paused) { v.__ytxSelf = true; v.muted = true; } // odciszył skrypt strony
+  }, true);
+
+  // 5) Reklama przed filmem w odtwarzaczach portali (wp.pl/money.pl): pomiń ją automatycznie
+  //    i nie pozwól, by klik trafił w reklamę (otwiera stronę reklamodawcy).
+  (function adSkipper() {
+    const PL = ".wp-player,wpp-sticky,[class*='player' i]";
+    const SKIP = /^\s*(pomi[ńn]( reklam[ęe])?|skip( ad)?s?)(\s*[›>»]+)?\s*$/i;
+    const PROMO = /reklama do \d+\s*sek|mo[żz]esz pomin|pomi[ńn]\s+reklam|skip ad/i;
+    const inAd = (pl) => {
+      const t = pl.innerText || "";
+      return PROMO.test(t) && !/\d\d:\d\d\s*\/\s*\d\d:\d\d/.test(t) && pl.querySelector("video") !== null;
+    };
+    document.addEventListener("click", (e) => {
+      const pl = e.target.closest && e.target.closest(PL);
+      if (!pl || !inAd(pl)) return;
+      const txt = (e.target.textContent || "").trim();
+      if (SKIP.test(txt) || /pomi[ńn]|skip/i.test(e.target.closest("button,[role=button],div,span,a") ? (e.target.closest("button,[role=button],div,span,a").textContent || "").slice(0, 40) : "") || e.target.closest("button,[role=button]")) return; // przyciski playera działają
+      e.stopImmediatePropagation(); e.preventDefault(); // klik w obraz reklamy = nic
+    }, true);
+    setInterval(() => {
+      document.querySelectorAll(PL).forEach((pl) => {
+        if (!inAd(pl)) { pl.classList.remove("ytx-ad"); pl.querySelectorAll("video").forEach((v) => { if (v.__ff) { v.__ff = 0; v.playbackRate = 1; } v.__sk = 0; }); return; }
+        pl.classList.add("ytx-ad");
+        const btn = [...pl.querySelectorAll("button,[role=button],div,span,a")].find((b) => b.children.length < 3 && SKIP.test(b.textContent || "") && b.getClientRects().length);
+        if (btn) { btn.click(); return; }
+        pl.querySelectorAll("video").forEach((v) => {
+          if (v.duration > 0 && v.duration < 150 && isFinite(v.duration)) {
+            v.muted = true; v.__ff = 1; v.playbackRate = 16;
+            if (v.readyState >= 1 && !v.__sk) { v.__sk = 1; try { v.currentTime = Math.max(0, v.duration - 0.4); } catch (e) {} }
+          }
+        });
+      });
+    }, 80);
+    // reklama krótkiego wideo: przewiń od razu po wczytaniu metadanych
+    document.addEventListener("loadedmetadata", (e) => {
+      const v = e.target;
+      if (v.tagName !== "VIDEO" || !v.closest(PL) || !(v.duration > 0 && v.duration <= 45)) return;
+      setTimeout(() => { const pl = v.closest(PL); if (pl && inAd(pl)) { v.muted = true; v.__ff = 1; v.playbackRate = 16; } }, 30);
+    }, true);
+  })();
+
+  // 7) Plansza reklamowa WP na cały ekran ("REKLAMA: Przekierowanie za N sekund" + "Przejdź teraz"):
+  //    kliknij "Przejdź teraz" (pominięcie planszy); gdy plansza nie zniknie – ukryj ją.
+  //    Diagnostyka: JSON.parse(localStorage.ytx_ws) – budowa ostatnio złapanych plansz.
+  if (window.top === window && /(^|\.)(wp|money|o2|pudelek|abczdrowie|dobreprogramy|parenting|fotoblogia|kafeteria|polygamia|gadzetomania|autokult)\.pl$/.test(location.hostname)) {
+    const done = new WeakSet();
+    const XP = "//*[not(self::script or self::style or self::noscript or self::template)][contains(text(),'rzekierowanie za')]";
+    const SKIPTXT = /przejd[źz]\s*(teraz|do (serwisu|strony))|pomi[ńn]|zamknij/i;
+    const find = () => {
+      const r = document.evaluate(XP, document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+      for (let i = 0; i < r.snapshotLength; i++) { const n = r.snapshotItem(i); if (!done.has(n) && n.getClientRects().length) return n; }
+      return null;
+    };
+    const desc = (x) => { const r = x.getBoundingClientRect(); return x.tagName + "#" + x.id + "." + String(x.className).slice(0, 60) + " " + Math.round(r.width) + "x" + Math.round(r.height) + " " + getComputedStyle(x).position; };
+    const log = (el, how) => {
+      try {
+        const ch = [];
+        for (let x = el; x && ch.length < 12; x = x.parentElement) ch.push(desc(x));
+        const l = JSON.parse(localStorage.getItem("ytx_ws") || "[]");
+        l.push({ at: new Date().toISOString(), url: location.href.slice(0, 80), how, ch });
+        localStorage.setItem("ytx_ws", JSON.stringify(l.slice(-5)));
+      } catch (_) {}
+    };
+    const coverOf = (el) => { // najwyższy przodek zajmujący prawie cały ekran
+      let best = null;
+      for (let x = el; x && x !== document.body && x !== document.documentElement; x = x.parentElement) {
+        const r = x.getBoundingClientRect();
+        if (r.width >= innerWidth * 0.9 && r.height >= innerHeight * 0.7) best = x;
+      }
+      return best;
+    };
+    const check = () => {
+      const t = find();
+      if (!t) return;
+      done.add(t);
+      let box = t, btn = null;
+      for (let i = 0; i < 6 && box && !btn; i++) {
+        box = box.parentElement;
+        btn = box && [...box.querySelectorAll("a,button,[role=button]")].find((b) => SKIPTXT.test(b.textContent || ""));
+      }
+      const href = btn && btn.tagName === "A" ? btn.getAttribute("href") || "" : "";
+      const safe = btn && (!href || href.startsWith("#") || href.startsWith("javascript") || site(new URL(href, location.href).hostname) === site(location.hostname));
+      log(t, btn ? (safe ? "klik" : "obcy-link") : "brak-przycisku");
+      if (safe) btn.click();
+      setTimeout(() => {
+        if (!t.isConnected || !t.getClientRects().length) return;
+        const c = coverOf(t) || box;
+        if (!c) return;
+        c.style.setProperty("display", "none", "important");
+        document.documentElement.style.removeProperty("overflow");
+        document.body && document.body.style.removeProperty("overflow");
+        log(t, "ukryto");
+      }, safe ? 500 : 0);
+    };
+    let tw = 0;
+    const soon = () => { if (!tw) tw = setTimeout(() => { tw = 0; try { check(); } catch (_) {} }, 60); };
+    const mo = new MutationObserver(soon);
+    mo.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+    setTimeout(() => mo.disconnect(), 30000); // plansza pojawia się tylko na starcie strony
+  }
+
+  // 6) Puste sloty reklamowe (zablokowana reklama zostawia białą dziurę): zwiń je.
+  if (window.top === window && /(^|\.)(wp|money|o2|pudelek|abczdrowie|dobreprogramy|parenting|fotoblogia|kafeteria|polygamia|gadzetomania|autokult)\.pl$/.test(location.hostname)) {
+    const SLOT = '.rail-container,[class*="wp-screening-placeholder"],[class*="nav-header-height"][class*="sticky"]';
+    const empty = (e) => {
+      if ((e.innerText || "").trim().length) return false;
+      return ![...e.querySelectorAll("img,video,iframe,canvas")].some((i) => {
+        const r = i.getBoundingClientRect();
+        return r.width > 100 && r.height > 60 && !/placeholder|\.svg/i.test(i.currentSrc || i.src || "");
+      });
+    };
+    const collapseSlots = () => document.readyState === "complete" && document.querySelectorAll(SLOT).forEach((e) => {
+      if (e.__ytxs) return;
+      const r = e.getBoundingClientRect();
+      if (r.height < 40 || r.width < 100) return;
+      if (empty(e)) { e.style.setProperty("display", "none", "important"); e.__ytxs = 1; }
+    });
+    let ts = 0;
+    const laterS = () => { if (ts) return; ts = setTimeout(() => { ts = 0; collapseSlots(); }, 300); };
+    new MutationObserver(laterS).observe(document.documentElement, { childList: true, subtree: true });
+    addEventListener("load", () => { collapseSlots(); setTimeout(collapseSlots, 1000); setTimeout(collapseSlots, 3000); });
+  }
+
+  // 3) Reklamy bez stałych selektorów (własne reklamy portali z losowymi nazwami klas):
+  //    znajdź etykietę "Reklama"/"Sponsorowane", ukryj kontener z obrazem/ramką i zwiń puste opakowania.
+  if (window.top === window) {
+    const LABEL = /^\s*(reklama|sponsorowane|sponsored|advertisement)\s*$/i;
+    const PLAYER = '.wp-player,wpp-sticky,.video-placeholder,[class*="player" i],[id*="player" i],[class*="video" i],[class*="wideo" i],[data-testid*="player" i]';
+    const noMedia = (q) => ![...q.querySelectorAll("img,iframe,video,canvas,svg,ins")].some((x) => x.getClientRects().length > 0);
+    const collapse = (c) => {
+      let q = c.parentElement;
+      for (let i = 0; i < 3 && q && q !== document.body && q !== document.documentElement; i++) {
+        if (q.getBoundingClientRect().height > 900 || q.matches(PLAYER) || q.querySelector("video")) break;
+        const txt = [...q.children].filter((n) => getComputedStyle(n).display !== "none").map((n) => n.innerText || "").join("").trim();
+        if (txt.length === 0 && noMedia(q)) { q.style.setProperty("display", "none", "important"); q = q.parentElement; } else break;
+      }
+    };
+    const sweep = () => {
+      document.querySelectorAll("span,div,p,small,b,i,strong,label,h6,em").forEach((el) => {
+        if (el.children.length > 0 || (el.__ytx || 0) >= 12 || !LABEL.test(el.textContent)) return;
+        if (el.closest(PLAYER)) { el.__ytx = 9; return; } // "Reklama" w odtwarzaczu – nie ruszaj playera
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) { el.__ytx = (el.__ytx || 0) + 1; return; } // jeszcze nie wyrenderowany – spróbuj później
+        if (r.width > 260 || r.height > 40) { el.__ytx = 9; return; }
+        let c = el;
+        for (let i = 0; i < 6; i++) {
+          const p = c.parentElement;
+          if (!p || p === document.body || p === document.documentElement) break;
+          const pr = p.getBoundingClientRect();
+          if (pr.height > 800 || pr.width > innerWidth * 1.01 || (p.innerText || "").length > 240) break;
+          c = p;
+          if (c.matches(PLAYER) || c.querySelector("video," + PLAYER)) break; // kontener z filmem/playerem – nigdy nie ukrywaj
+          if (c.querySelector("iframe,img,ins,canvas") && c.getBoundingClientRect().height >= 90) {
+            c.style.setProperty("display", "none", "important");
+            collapse(c);
+            el.__ytx = 9;
+            return;
+          }
+        }
+        el.__ytx = (el.__ytx || 0) + 1; // kontener mógł jeszcze nie dostać obrazu – ponów później
+      });
+    };
+    let t;
+    const later = () => { if (t) return; t = setTimeout(() => { t = 0; sweep(); }, 120); };
+    new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true });
+    document.addEventListener("DOMContentLoaded", sweep); addEventListener("load", () => { sweep(); setTimeout(sweep, 800); setTimeout(sweep, 2500); setTimeout(sweep, 6000); });
+  }
+}

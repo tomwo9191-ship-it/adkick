@@ -1,0 +1,16 @@
+Czysty Odtwarzacz – informacje o licencjach komponentów
+
+Kod wtyczki i skryptów budowy: GPL-3.0-or-later (plik LICENSE).
+
+Biblioteki (dołączane podczas budowy):
+- AdGuard Scriptlets – GPL-3.0 – https://github.com/AdguardTeam/Scriptlets
+- AdGuard ExtendedCss – GPL-3.0 – https://github.com/AdguardTeam/ExtendedCss
+- AdGuard tsurlfilter (konwersja reguł) – GPL-3.0 – https://github.com/AdguardTeam/tsurlfilter
+- Zamienniki skryptów w extension/war (surrogates) – z projektów uBlock Origin / AdGuard, GPL-3.0
+
+Listy filtrów (pobierane podczas budowy, przekształcone w reguły wtyczki):
+- EasyList, EasyPrivacy – © EasyList authors – GPL-3.0 / CC BY-SA 3.0 – https://easylist.to
+- uBlock filters, Quick fixes, Unbreak – © Raymond Hill i współtwórcy – GPL-3.0 – https://github.com/uBlockOrigin/uAssets
+- Oficjalne Polskie Filtry (+ uzupełnienie dla uBlock Origin) – © MajkiIT i współtwórcy – CC BY-NC-SA 4.0 –
+  https://github.com/MajkiIT/polish-ads-filter
+  (użycie niekomercyjne; wtyczka jest darmowa i nie zawiera reklam ani płatności)

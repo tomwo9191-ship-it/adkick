@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Czysty Odtwarzacz – darmowa wtyczka blokująca reklamy</title>
+<meta name="description" content="Darmowa, otwarta wtyczka do Chrome, Edge i Firefoksa: blokuje reklamy i śledzenie, usuwa reklamy z YouTube, przyspiesza strony. Aktualizuje się sama co kilka godzin.">
+<style>
+  :root { --bg:#16171a; --panel:#1f2125; --fg:#eceae4; --mut:#a3a19b; --line:#2e3036; --acc:#d4a843; --ok:#6bbf7a; }
+  @media (prefers-color-scheme: light) { :root { --bg:#f6f4ef; --panel:#fff; --fg:#1c1c1c; --mut:#5d5b56; --line:#e3e0d8; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.6 system-ui, "Segoe UI", sans-serif; }
+  main { max-width:760px; margin:0 auto; padding:48px 20px 64px; }
+  h1 { font-size:34px; line-height:1.15; margin:0 0 10px; letter-spacing:-.01em; }
+  h1 span { color:var(--acc); }
+  .lead { color:var(--mut); font-size:18px; margin:0 0 28px; }
+  .status { display:inline-flex; gap:8px; align-items:center; font-size:14px; color:var(--mut); border:1px solid var(--line); border-radius:999px; padding:4px 12px; margin-bottom:32px; }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--ok); }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:22px 24px; margin:0 0 18px; }
+  h2 { font-size:20px; margin:0 0 12px; }
+  ol { margin:0; padding-left:22px; } li + li { margin-top:8px; }
+  code, pre { font-family: ui-monospace, Consolas, monospace; font-size:14px; }
+  pre { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:12px 14px; overflow-x:auto; margin:8px 0; white-space:pre-wrap; word-break:break-all; }
+  button.copy { font:inherit; font-size:14px; border:0; border-radius:6px; background:var(--acc); color:#1c1c1c; padding:6px 12px; cursor:pointer; font-weight:600; }
+  a { color:var(--acc); }
+  .mut { color:var(--mut); font-size:14px; }
+  ul.feat { padding-left:20px; margin:0; } ul.feat li + li { margin-top:4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Czysty <span>Odtwarzacz</span></h1>
+  <p class="lead">Darmowa, otwarta wtyczka: blokuje reklamy i śledzenie na wszystkich stronach, usuwa reklamy z YouTube i przyspiesza ładowanie stron. Filtry aktualizują się same co kilka godzin.</p>
+  <div class="status"><span class="dot"></span><span id="st">Wersja __VERSION__</span></div>
+
+  <section>
+    <h2>Chrome, Edge, Brave, Opera (Windows)</h2>
+    <ol>
+      <li>Otwórz <b>PowerShell</b> (menu Start → wpisz „PowerShell”) i wklej:
+        <pre id="cmd">irm __PAGES__/zainstaluj.ps1 | iex</pre>
+        <button class="copy" data-copy="cmd">Kopiuj polecenie</button>
+      </li>
+      <li>W przeglądarce otwórz <code>chrome://extensions</code> (Edge: <code>edge://extensions</code>) i włącz <b>Tryb dewelopera</b>.</li>
+      <li>Kliknij <b>Załaduj rozpakowane</b> i wklej ścieżkę, którą instalator skopiował do schowka (<code>%LOCALAPPDATA%\CzystyOdtwarzacz\wtyczka</code>).</li>
+    </ol>
+    <p class="mut">Instalator dodaje zadanie, które co 3 godziny pobiera nową wersję; wtyczka sama się przeładowuje. Odinstalowanie: <code>irm __PAGES__/odinstaluj.ps1 | iex</code>.<br>
+    Inny system: pobierz <a href="czysty-odtwarzacz-chrome.zip">czysty-odtwarzacz-chrome.zip</a>, rozpakuj i załaduj jak w punkcie 3 (bez automatycznych aktualizacji).</p>
+  </section>
+
+  <section>
+    <h2>Firefox (128 lub nowszy)</h2>
+    <p id="ff">Kliknij <a href="czysty-odtwarzacz-firefox.xpi">czysty-odtwarzacz-firefox.xpi</a> i potwierdź instalację. Aktualizacje przychodzą automatycznie.</p>
+  </section>
+
+  <section>
+    <h2>Co robi</h2>
+    <ul class="feat">
+      <li>Blokuje reklamy i trackery: EasyList, EasyPrivacy, oficjalne polskie filtry, filtry uBlock Origin.</li>
+      <li>YouTube: usuwa reklamy z odpowiedzi serwera, pomija te, które się przedostaną, szybszy start filmu.</li>
+      <li>Polskie portale (WP, Onet, Interia…): reklamy pełnoekranowe, tapety, puste sloty.</li>
+      <li>Szybsze strony: wstępne ładowanie linku po najechaniu, natychmiastowe „wstecz”, leniwe obrazy.</li>
+      <li>Okienko wtyczki: licznik blokad, wyłączenie na danej stronie, stan filtrów.</li>
+    </ul>
+  </section>
+  <p class="mut">Kod źródłowy i zgłaszanie błędów: <a id="repo" href="#">GitHub</a>. Licencja GPL-3.0. Listy filtrów należą do ich autorów (szczegóły w pliku NOTICE).</p>
+</main>
+<script>
+  document.querySelectorAll("button.copy").forEach((b) => b.onclick = () => {
+    navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent.trim());
+    b.textContent = "Skopiowano"; setTimeout(() => (b.textContent = "Kopiuj polecenie"), 1500);
+  });
+  const u = new URL(location.href), owner = u.hostname.split(".")[0], repo = u.pathname.split("/")[1];
+  document.getElementById("repo").href = "https://github.com/" + owner + "/" + repo;
+  fetch("latest.json", { cache: "no-store" }).then((r) => r.json()).then((j) => {
+    const d = new Date(j.built);
+    document.getElementById("st").textContent = "Wersja " + j.version + " · filtry z " + d.toLocaleString("pl-PL", { dateStyle: "short", timeStyle: "short" });
+  }).catch(() => {});
+  fetch("czysty-odtwarzacz-firefox.xpi", { method: "HEAD" }).then((r) => {
+    if (!r.ok) document.getElementById("ff").innerHTML = 'Podpisana wersja dla Firefoksa jeszcze nie jest dostępna. Do testów: <a href="czysty-odtwarzacz-firefox-niepodpisany.zip">wersja niepodpisana</a> (about:debugging → Załaduj tymczasowy dodatek).';
+  }).catch(() => {});
+</script>
+</body>
+</html>

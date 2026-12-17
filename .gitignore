@@ -1,0 +1,12 @@
+node_modules/
+dist/
+site/
+build/stage/
+build/backup/
+build/update.log
+build/rulesets-manifest.json
+build/lists/*.txt
+!build/lists/custom.txt
+build/lists/*.new
+_metadata/
+*.zip

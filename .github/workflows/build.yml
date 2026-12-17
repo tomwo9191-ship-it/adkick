@@ -1,0 +1,101 @@
+# Buduje wtyczkę z najnowszych list filtrów i publikuje ją na GitHub Pages:
+# co 6 godzin, po każdej zmianie w repozytorium i na żądanie (Actions → Run workflow).
+name: Budowa i publikacja
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      PAGES: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: build/package-lock.json
+
+      - name: Zależności
+        working-directory: build
+        run: npm ci --no-audit --no-fund
+
+      - name: Poprzednia wersja (do kontroli liczby reguł)
+        run: |
+          mkdir -p dist/chrome
+          if curl -fsSL "$PAGES/czysty-odtwarzacz-chrome.zip" -o prev.zip; then unzip -q -o prev.zip -d dist/chrome || true; fi
+          rm -f dist/chrome/build-stamp.json prev.zip
+
+      - name: Budowa (listy filtrów → reguły, scriptlety, wersja Firefox)
+        working-directory: build
+        env:
+          FF_UPDATE_URL: ${{ env.PAGES }}/firefox/updates.json
+        run: node update.mjs --force && tail -n 3 update.log
+
+      - name: Podpis dla Firefoksa (gdy ustawione sekrety AMO_JWT_ISSUER / AMO_JWT_SECRET)
+        id: ff
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          if [ -z "$AMO_JWT_ISSUER" ]; then echo "Brak kluczy AMO – pomijam podpis Firefoksa"; exit 0; fi
+          npx --yes web-ext@8 sign --channel unlisted -s dist/firefox -a dist/ff-signed \
+            --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET" --timeout 900000 || { echo "::warning::Podpis Firefoksa nieudany"; exit 0; }
+          ls dist/ff-signed
+
+      - name: Strona z plikami
+        run: |
+          set -e
+          mkdir -p site/firefox
+          VER=$(node -p "require('./dist/chrome/manifest.json').version")
+          STAMP=$(node -p "require('./dist/chrome/build-stamp.json').version")
+          (cd dist/chrome && zip -qr -X ../../site/czysty-odtwarzacz-chrome.zip . -x "_metadata/*")
+          (cd dist/firefox && zip -qr -X ../../site/czysty-odtwarzacz-firefox-niepodpisany.zip . -x "_metadata/*")
+          SHA=$(sha256sum site/czysty-odtwarzacz-chrome.zip | cut -d' ' -f1)
+          node -e "require('fs').writeFileSync('site/latest.json', JSON.stringify({version:'$VER', stamp:'$STAMP', chrome:'czysty-odtwarzacz-chrome.zip', sha256:'$SHA', built:new Date().toISOString()}, null, 1))"
+          for f in install/*.ps1; do sed "s|__PAGES__|$PAGES|g" "$f" > "site/$(basename "$f")"; done
+          sed "s|__PAGES__|$PAGES|g; s|__VERSION__|$VER|g" site-src/index.html > site/index.html
+          cp dist/chrome/update-check.json site/status.json
+          XPI=$(ls dist/ff-signed/*.xpi 2>/dev/null | head -n1 || true)
+          if [ -n "$XPI" ]; then
+            cp "$XPI" "site/firefox/czysty-odtwarzacz-$VER.xpi"
+            cp "$XPI" site/czysty-odtwarzacz-firefox.xpi
+            node -e "require('fs').writeFileSync('site/firefox/updates.json', JSON.stringify({addons:{'czysty-odtwarzacz@github':{updates:[{version:'$VER', update_link:'$PAGES/firefox/czysty-odtwarzacz-$VER.xpi'}]}}}, null, 1))"
+          elif curl -fsSL "$PAGES/firefox/updates.json" -o site/firefox/updates.json; then
+            # bez nowego podpisu: zostaw poprzednią podpisaną wersję Firefoksa
+            OLD=$(node -p "require('./site/firefox/updates.json').addons['czysty-odtwarzacz@github'].updates[0].version")
+            curl -fsSL "$PAGES/firefox/czysty-odtwarzacz-$OLD.xpi" -o "site/firefox/czysty-odtwarzacz-$OLD.xpi" || true
+            curl -fsSL "$PAGES/czysty-odtwarzacz-firefox.xpi" -o site/czysty-odtwarzacz-firefox.xpi || true
+          fi
+          touch site/.nojekyll
+          ls -la site
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

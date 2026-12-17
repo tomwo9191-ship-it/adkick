@@ -1,0 +1,149 @@
+{
+  "manifest_version": 3,
+  "name": "Czysty Odtwarzacz",
+  "version": "2.5.0",
+  "description": "Blokuje reklamy i śledzenie na wszystkich stronach (EasyList, polskie filtry, uBlock), usuwa reklamy z YouTube i przyspiesza ładowanie. Aktualizuje się sama.",
+  "permissions": [
+    "declarativeNetRequest",
+    "scripting",
+    "storage",
+    "activeTab",
+    "alarms",
+    "idle"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "*://www.youtube.com/*"
+      ],
+      "js": [
+        "yt-rules.js",
+        "inject.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "*://www.youtube.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "css": [
+        "styles.css"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "cosmetic.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "exclude_matches": [
+        "*://www.youtube.com/*",
+        "*://m.youtube.com/*",
+        "*://music.youtube.com/*"
+      ],
+      "js": [
+        "speed.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "exclude_matches": [
+        "*://www.youtube.com/*",
+        "*://m.youtube.com/*",
+        "*://music.youtube.com/*"
+      ],
+      "js": [
+        "bfcache.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "*://*.wp.pl/*",
+        "*://*.money.pl/*",
+        "*://*.o2.pl/*",
+        "*://*.pudelek.pl/*",
+        "*://*.abczdrowie.pl/*",
+        "*://*.parenting.pl/*",
+        "*://*.dobreprogramy.pl/*",
+        "*://*.kafeteria.pl/*",
+        "*://*.fotoblogia.pl/*",
+        "*://*.gadzetomania.pl/*",
+        "*://*.autokult.pl/*",
+        "*://*.polygamia.pl/*"
+      ],
+      "js": [
+        "wpadv.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": true
+    }
+  ],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "compat",
+        "enabled": true,
+        "path": "rulesets/compat.json"
+      },
+      {
+        "id": "easylist",
+        "enabled": true,
+        "path": "rulesets/easylist.json"
+      },
+      {
+        "id": "polish",
+        "enabled": true,
+        "path": "rulesets/polish.json"
+      },
+      {
+        "id": "ubo",
+        "enabled": true,
+        "path": "rulesets/ubo.json"
+      },
+      {
+        "id": "easyprivacy",
+        "enabled": true,
+        "path": "rulesets/easyprivacy.json"
+      }
+    ]
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "war/*"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ],
+  "action": {
+    "default_title": "Czysty Odtwarzacz",
+    "default_popup": "popup.html"
+  }
+}

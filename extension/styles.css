@@ -1,0 +1,21 @@
+/* Ukrywanie elementów reklamowych */
+#player-ads, #masthead-ad, ytd-ad-slot-renderer, ytd-in-feed-ad-layout-renderer,
+ytd-banner-promo-renderer, ytd-statement-banner-renderer, ytd-promoted-sparkles-web-renderer,
+ytd-display-ad-renderer, ytd-companion-slot-renderer, ytd-action-companion-ad-renderer,
+.ytp-ad-overlay-container, .ytp-ad-module, .ytp-paid-content-overlay,
+ytd-merch-shelf-renderer, ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads"],
+#panels ytd-ads-engagement-panel-content-renderer,
+ytd-enforcement-message-view-model, ytd-ad-slot-renderer, ytd-rich-item-renderer:has(> #content > ytd-ad-slot-renderer),
+ytd-reel-video-renderer:has(ytd-ad-slot-renderer), .ytp-ad-player-overlay-layout, .ytp-ad-action-interstitial { display: none !important; }
+
+/* Mniej pobierania: wyłączone animowane podglądy po najechaniu na miniaturę */
+ytd-moving-thumbnail-renderer, #mouseover-overlay { display: none !important; }
+
+/* Lżejsza strona: bez trybu ambient (ciągłe renderowanie tła z wideo) */
+html:not(.ytx-nocss) #cinematics, html:not(.ytx-nocss) #cinematics-container { display: none !important; }
+
+/* Szybsze przewijanie: elementy poza ekranem nie są renderowane */
+html:not(.ytx-nocss) ytd-comment-thread-renderer, html:not(.ytx-nocss) ytd-compact-video-renderer, html:not(.ytx-nocss) ytd-rich-item-renderer {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
+}
