@@ -115,6 +115,8 @@
   JSON.parse = function (text, reviver) {
     const r = origParse.call(this, text, reviver);
     if (!off("parse") && r && typeof r === "object" && (Array.isArray(r) || "playerResponse" in r || "entries" in r || AD_KEYS.some((k) => k in r))) strip(r);
+    // odpowiedzi YouTube (strona główna, doładowanie przy przewijaniu, wyszukiwanie) czytane przez text()+JSON.parse
+    if (!off("grid") && r && typeof r === "object" && r.responseContext && (r.contents || r.onResponseReceivedActions || r.onResponseReceivedCommands || r.onResponseReceivedEndpoints)) dropAds(r);
     return r;
   };
 

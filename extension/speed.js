@@ -222,10 +222,18 @@ function speedUp() {
 
   // 3) Reklamy bez stałych selektorów (własne reklamy portali z losowymi nazwami klas):
   //    znajdź etykietę "Reklama"/"Sponsorowane", ukryj kontener z obrazem/ramką i zwiń puste opakowania.
+  //    WP: także etykiety ukryte przez stronę (display:none) i "AUTOPROMOCJA"; reklama obok etykiety (rodzeństwo).
   if (window.top === window) {
-    const LABEL = /^\s*(reklama|sponsorowane|sponsored|advertisement)\s*$/i;
+    const WPH = /(^|\.)(wp|money|o2|pudelek|abczdrowie|dobreprogramy|parenting|fotoblogia|kafeteria|polygamia|gadzetomania|autokult)\.pl$/.test(location.hostname);
+    const LABEL = WPH ? /^\s*(reklama|sponsorowane|sponsored|advertisement|autopromocja)\s*$/i : /^\s*(reklama|sponsorowane|sponsored|advertisement)\s*$/i;
     const PLAYER = '.wp-player,wpp-sticky,.video-placeholder,[class*="player" i],[id*="player" i],[class*="video" i],[class*="wideo" i],[data-testid*="player" i]';
+    const SKIPZONE = 'header,nav,footer,[id*="services" i],[class*="menu" i],[class*="footer" i],a[href]';
     const noMedia = (q) => ![...q.querySelectorAll("img,iframe,video,canvas,svg,ins")].some((x) => x.getClientRects().length > 0);
+    const bigMedia = (q, minW = 200) => [...q.querySelectorAll("img,iframe,canvas,ins")].some((x) => {
+      const r = x.getBoundingClientRect();
+      return (r.width >= minW && r.height >= 90) || (r.width >= 120 && r.height >= 240);
+    });
+    const hide = (c) => { c.style.setProperty("display", "none", "important"); collapse(c); };
     const collapse = (c) => {
       let q = c.parentElement;
       for (let i = 0; i < 3 && q && q !== document.body && q !== document.documentElement; i++) {
@@ -234,30 +242,70 @@ function speedUp() {
         if (txt.length === 0 && noMedia(q)) { q.style.setProperty("display", "none", "important"); q = q.parentElement; } else break;
       }
     };
+    const okBox = (p) => {
+      const pr = p.getBoundingClientRect();
+      return !(pr.height > 800 || pr.width > innerWidth * 1.01 || (p.innerText || "").length > 240);
+    };
+    // etykieta ukryta przez stronę: pierwszy przodek z dużym obrazem/ramką reklamy
+    const hiddenLabel = (el) => {
+      if (el.closest(SKIPZONE)) return true;
+      let c = el;
+      for (let i = 0; i < 8; i++) {
+        const p = c.parentElement;
+        if (!p || p === document.body || p === document.documentElement) return false;
+        c = p;
+        if (c.getClientRects().length === 0) continue; // przodek też ukryty – idź wyżej
+        if (!okBox(c) || c.matches(PLAYER) || c.querySelector("video," + PLAYER)) return false;
+        if (bigMedia(c)) { hide(c); return true; }
+      }
+      return false;
+    };
+    // reklama tuż obok etykiety (np. "REKLAMA" jako zakładka nad banerem)
+    const siblingAd = (el) => {
+      let c = el;
+      for (let i = 0; i < 3 && c; i++, c = c.parentElement) {
+        for (const s of [c.nextElementSibling, c.previousElementSibling]) {
+          if (!s || s.matches(PLAYER) || s.querySelector("video," + PLAYER) || (s.innerText || "").length > 240) continue;
+          if (bigMedia(s, 300)) { hide(s); c.style.setProperty("display", "none", "important"); return true; }
+        }
+      }
+      return false;
+    };
     const sweep = () => {
       document.querySelectorAll("span,div,p,small,b,i,strong,label,h6,em").forEach((el) => {
         if (el.children.length > 0 || (el.__ytx || 0) >= 12 || !LABEL.test(el.textContent)) return;
         if (el.closest(PLAYER)) { el.__ytx = 9; return; } // "Reklama" w odtwarzaczu – nie ruszaj playera
         const r = el.getBoundingClientRect();
-        if (r.width === 0 || r.height === 0) { el.__ytx = (el.__ytx || 0) + 1; return; } // jeszcze nie wyrenderowany – spróbuj później
+        if (r.width === 0 || r.height === 0) {
+          if (WPH && hiddenLabel(el)) { el.__ytx = 9; return; }
+          el.__ytx = (el.__ytx || 0) + 1; return; // jeszcze nie wyrenderowany – spróbuj później
+        }
         if (r.width > 260 || r.height > 40) { el.__ytx = 9; return; }
+        if (el.closest("footer,nav")) { el.__ytx = 9; return; }
         let c = el;
         for (let i = 0; i < 6; i++) {
           const p = c.parentElement;
-          if (!p || p === document.body || p === document.documentElement) break;
-          const pr = p.getBoundingClientRect();
-          if (pr.height > 800 || pr.width > innerWidth * 1.01 || (p.innerText || "").length > 240) break;
+          if (!p || p === document.body || p === document.documentElement || !okBox(p)) break;
           c = p;
           if (c.matches(PLAYER) || c.querySelector("video," + PLAYER)) break; // kontener z filmem/playerem – nigdy nie ukrywaj
-          if (c.querySelector("iframe,img,ins,canvas") && c.getBoundingClientRect().height >= 90) {
-            c.style.setProperty("display", "none", "important");
-            collapse(c);
-            el.__ytx = 9;
-            return;
-          }
+          if (c.querySelector("iframe,img,ins,canvas") && c.getBoundingClientRect().height >= 90) { hide(c); el.__ytx = 9; return; }
         }
+        if (WPH && siblingAd(el)) { el.__ytx = 9; return; }
         el.__ytx = (el.__ytx || 0) + 1; // kontener mógł jeszcze nie dostać obrazu – ponów później
       });
+      if (WPH) wallpaper();
+    };
+    // WP: tapeta reklamowa w tle strony (duży obraz tła na całą szerokość w górnych warstwach strony)
+    const wallpaper = () => {
+      for (const e of document.querySelectorAll("html, body, body > *, body > * > *, body > * > * > *")) {
+        if (e.__ytxBg) continue;
+        const cs = getComputedStyle(e);
+        if (!/url\(/.test(cs.backgroundImage)) continue;
+        const r = e.getBoundingClientRect();
+        if (e !== document.documentElement && e !== document.body && (r.width < innerWidth * 0.9 || r.height < 500)) continue;
+        e.__ytxBg = 1;
+        e.style.setProperty("background-image", "none", "important");
+      }
     };
     let t;
     const later = () => { if (t) return; t = setTimeout(() => { t = 0; sweep(); }, 120); };

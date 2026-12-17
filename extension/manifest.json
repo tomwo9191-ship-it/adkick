@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AdKick",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Blokuje reklamy i śledzenie na wszystkich stronach (EasyList, polskie filtry, uBlock), usuwa reklamy z YouTube i przyspiesza ładowanie. Aktualizuje się sama.",
   "permissions": [
     "declarativeNetRequest",
@@ -76,6 +76,18 @@
       ],
       "run_at": "document_start",
       "world": "MAIN"
+    },
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "perms.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": true,
+      "match_about_blank": true
     },
     {
       "matches": [
