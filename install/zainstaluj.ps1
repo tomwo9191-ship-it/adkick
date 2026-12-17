@@ -3,18 +3,21 @@
 # Co robi: pobiera wtyczke do %LOCALAPPDATA%\CzystyOdtwarzacz\wtyczka, dodaje zadanie w Harmonogramie zadan,
 # ktore co 3 godziny pobiera nowa wersje i instaluje ja przy zamknietej przegladarce.
 # Odinstalowanie: irm __PAGES__/odinstaluj.ps1 | iex
+param([string]$Folder = '')  # opcjonalnie: wlasny folder wtyczki, np. -Folder "$HOME\Desktop\Czysty Odtwarzacz"
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'  # bez paska postepu pobieranie w PowerShell 5.1 jest wielokrotnie szybsze
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $Base = '__PAGES__'
 $Dir = Join-Path $env:LOCALAPPDATA 'CzystyOdtwarzacz'
 $Ext = Join-Path $Dir 'wtyczka'
+if ($Folder) { $Ext = $Folder }
 $Task = 'Czysty Odtwarzacz - aktualizacja'
 
 Write-Host ''
 Write-Host 'Czysty Odtwarzacz - instalacja' -ForegroundColor Yellow
 New-Item -ItemType Directory -Force -Path $Dir | Out-Null
 Set-Content -Path (Join-Path $Dir 'adres.txt') -Value $Base -Encoding ASCII
+if ($Folder) { [IO.File]::WriteAllText((Join-Path $Dir 'folder.txt'), $Folder) } elseif (Test-Path (Join-Path $Dir 'folder.txt')) { Remove-Item (Join-Path $Dir 'folder.txt') }
 Invoke-WebRequest "$Base/aktualizuj.ps1" -OutFile (Join-Path $Dir 'aktualizuj.ps1') -UseBasicParsing
 
 Write-Host 'Pobieram najnowsza wersje...'

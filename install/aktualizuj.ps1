@@ -10,6 +10,9 @@ $ProgressPreference = 'SilentlyContinue'  # bez paska postepu pobieranie w Power
 $Dir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Base = (Get-Content (Join-Path $Dir 'adres.txt') -Raw).Trim()
 $Ext = Join-Path $Dir 'wtyczka'
+# inny folder wtyczki (np. na pulpicie) - zapisany przez instalator w folder.txt
+$cfg = Join-Path $Dir 'folder.txt'
+if (Test-Path $cfg) { $f = (Get-Content $cfg -Raw).Trim(); if ($f) { $Ext = $f } }
 $New = Join-Path $Dir 'nowa'
 $Log = Join-Path $Dir 'aktualizacje.log'
 $Browsers = 'chrome', 'msedge', 'brave', 'opera', 'vivaldi'
