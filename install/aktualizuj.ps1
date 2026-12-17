@@ -2,6 +2,7 @@
 # Pobiera latest.json, a gdy jest nowsza wersja: zip -> sprawdzenie sumy SHA-256 -> podmiana plikow wtyczki.
 # Znacznik build-stamp.json jest kopiowany na koncu - wtyczka widzi go i sama sie przeladowuje.
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'  # bez paska postepu pobieranie w PowerShell 5.1 jest wielokrotnie szybsze
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $Dir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Base = (Get-Content (Join-Path $Dir 'adres.txt') -Raw).Trim()

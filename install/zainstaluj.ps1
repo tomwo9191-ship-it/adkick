@@ -4,6 +4,7 @@
 # ktore co 3 godziny sprawdza i pobiera nowa wersje (wtyczka sama sie potem przeladowuje).
 # Odinstalowanie: irm __PAGES__/odinstaluj.ps1 | iex
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'  # bez paska postepu pobieranie w PowerShell 5.1 jest wielokrotnie szybsze
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $Base = '__PAGES__'
 $Dir = Join-Path $env:LOCALAPPDATA 'CzystyOdtwarzacz'
