@@ -19,3 +19,7 @@ html:not(.ytx-nocss) ytd-comment-thread-renderer, html:not(.ytx-nocss) ytd-compa
   content-visibility: auto;
   contain-intrinsic-size: auto 120px;
 }
+
+/* Bez miniodtwarzacza w rogu ekranu (film zamykany przy wyjściu z niego) i bez jego przycisku */
+ytd-app[miniplayer-is-active] ytd-miniplayer { visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }
+.ytp-miniplayer-button { display: none !important; }

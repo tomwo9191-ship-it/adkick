@@ -23,6 +23,8 @@ const exceptionsFor = (d, host) => {
   return ex;
 };
 const rule = (sels) => sels.map((s) => s + "{display:none!important}").join("\n");
+// składnia, której CSS przeglądarki nie zna (wymaga ExtendedCss)
+const EXT_SYNTAX = /:(-abp-[a-z-]+|has-text|contains|matches-css(-before|-after)?|xpath|upward|nth-ancestor|remove|matches-attr|matches-property|matches-path|min-text-length|watch-attr|others|if|if-not|scope)\b|\{\s*remove\s*:/;
 
 // ---------- Pauza (strony wyłączone przez użytkownika) i globalny wyłącznik ----------
 let stateP = null;
@@ -157,12 +159,18 @@ const onInit = async (msg, sender) => {
   const ex = exceptionsFor(d, host);
   const sel = [];
   for (const h of suffixes(host)) for (const s of d.hosts[h] || []) if (!ex.has(s)) sel.push(s);
-  const css = (msg.hostOnly ? "" : d.always + "\n") + rule(sel); // YouTube: tylko reguły dla domeny
+  // Reguły z listy "proceduralnych", które przeglądarka rozumie sama (np. "body{overflow:auto}", ":has()"),
+  // idą do zwykłego CSS: działają od pierwszej klatki i nic nie kosztują. ExtendedCss tylko dla prawdziwie
+  // proceduralnych (:has-text, :matches-css, :xpath…) – inaczej przy każdej zmianie strony przepisywał style tysięcy elementów.
+  const pr = [], native = [];
+  for (const h of suffixes(host)) for (const r of d.proc[h] || []) {
+    const n = r.replace(/:-abp-has\(/g, ":has("); // :-abp-has z samym zwykłym CSS w środku = natywne :has()
+    if (EXT_SYNTAX.test(n)) pr.push(r); else native.push(n);
+  }
+  const css = (msg.hostOnly ? "" : d.always + "\n") + rule(sel) + (native.length ? "\n" + native.join("\n") : ""); // YouTube: tylko reguły dla domeny
   const res = { paused: false, css: await inject(sender, css) };
   remember(host, css);
   // Reguły proceduralne (np. "ukryj blok z napisem REKLAMA") – biblioteka AdGuard ExtendedCss, tylko gdy są dla tej domeny
-  const pr = [];
-  for (const h of suffixes(host)) for (const r of d.proc[h] || []) pr.push(r);
   if (pr.length) injectProc(sender, pr);
   return res;
 };

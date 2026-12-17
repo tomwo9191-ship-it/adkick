@@ -1,0 +1,6 @@
+/* Portale WP: miejsca na reklamy ukryte od pierwszej klatki (stała budowa strony, klasy reklam są losowe) */
+.wp-fullpage-screening-slot > div,
+.wp-section-placeholder-container > div,
+[class*="wp-sticky-rail-top"] > div:has(> div.h-0),
+[class*="wp-live-sticky-offset-top"] > div:has(> div.h-0),
+[class*="has-[div[class~=closed]]"] > div:has(> div.h-0) { display: none !important; }

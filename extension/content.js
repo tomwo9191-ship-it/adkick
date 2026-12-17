@@ -62,7 +62,27 @@
     if (v && v.paused && v.currentTime > 0) v.play().catch(() => {});
     bump("enf");
   };
-  if (!(localStorage.getItem("ytx_off") || "").includes("tick")) setInterval(() => { tick(); enforcement(); }, 250);
+  // Bez miniodtwarzacza: wyjście z filmu (wstecz, logo, inny link) zamyka film zamiast zmniejszać go do okienka
+  const closeMini = () => {
+    const app = document.querySelector("ytd-app");
+    if (!app || !app.hasAttribute("miniplayer-is-active")) return false;
+    const v = document.querySelector("#movie_player video");
+    if (v && !v.paused) v.pause(); // od razu cisza; zamknięcie (zwolnienie filmu) poniżej
+    const b = document.querySelector("#movie_player .ytp-miniplayer-close-button, ytd-miniplayer .ytp-miniplayer-close-button");
+    if (b) b.click();
+    return true;
+  };
+  // YouTube ignoruje "Zamknij" w pierwszej chwili po zmniejszeniu filmu – ponawiaj, aż okienko zniknie
+  const closeMiniSoon = () => { let n = 0; const go = () => { if (closeMini() && ++n < 12) setTimeout(go, 200); }; go(); };
+  const watchApp = () => {
+    const app = document.querySelector("ytd-app");
+    if (!app) return setTimeout(watchApp, 200);
+    new MutationObserver(closeMiniSoon).observe(app, { attributes: true, attributeFilter: ["miniplayer-is-active"] });
+    closeMiniSoon();
+  };
+  watchApp();
+
+  if (!(localStorage.getItem("ytx_off") || "").includes("tick")) setInterval(() => { tick(); enforcement(); closeMini(); }, 250);
 
   // Pomiar: ile trwa start filmu (konsola F12 → "[YT]")
   let t0 = performance.now();
