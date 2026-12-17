@@ -87,7 +87,18 @@
     Object.defineProperty(window, "ytInitialPlayerResponse", {
       configurable: true,
       get: () => initial,
-      set: (v) => { performance.mark("yt-initial-response"); initial = off("init") ? v : strip(v); performance.mark("yt-initial-stripped"); },
+      set: (v) => {
+        performance.mark("yt-initial-response");
+        initial = off("init") ? v : strip(v);
+        // Strumień wbudowany w stronę ma doklejone oczekiwanie na reklamę. Bez niego odtwarzacz od razu sam pobiera
+        // film – już z parametrem bez reklam (pkt 4). Szybciej niż wczytywanie filmu ponownie (~0,4 s, równiej).
+        if (!off("sd") && variant >= 0 && v && v.streamingData && location.pathname === "/watch") {
+          delete v.streamingData;
+          firstStart = false;
+          performance.mark("yt-nosd");
+        }
+        performance.mark("yt-initial-stripped");
+      },
     });
   } catch (_) {}
   let initialData;

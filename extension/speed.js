@@ -20,13 +20,14 @@ function speedUp() {
   };
   // 1a) Chrome: strona tej samej domeny jest w tle w pełni renderowana już przy najechaniu na link
   //     (Speculation Rules, "moderate" = po ok. 200 ms najechania lub przy wciśnięciu) – kliknięcie otwiera ją natychmiast.
-  // Wyłączone (2.5.1): podejrzenie niestabilności Chrome; zostaje pobieranie z wyprzedzeniem (link prefetch) poniżej.
-  const SPEC = false;
+  // (Wyłączone w 2.5.1 przy awariach Chrome – przyczyną okazały się jednak wzorce adresów w manifeście, nie to.)
+  // Gdy strona sama definiuje reguły wstępnego renderowania – nie dokładamy własnych.
+  const SPEC = !!(window.HTMLScriptElement && HTMLScriptElement.supports && HTMLScriptElement.supports("speculationrules"));
   if (SPEC && window.top === window) {
     const NO = ["/*log*out*", "/*logoff*", "/*wylog*", "/*sign*out*", "/*koszyk*", "/*cart*", "/*checkout*", "/*zamow*", "/*delete*",
       "/*usun*", "/*remove*", "/*unsubscribe*", "/*download*", "/*.pdf", "/*.zip", "/*.exe", "/*.mp4"];
     const addRules = () => {
-      if (document.querySelector("script[data-ytx-spec]")) return;
+      if (document.querySelector("script[data-ytx-spec],script[type=speculationrules]")) return;
       const sr = document.createElement("script");
       sr.type = "speculationrules";
       sr.dataset.ytxSpec = "1";
