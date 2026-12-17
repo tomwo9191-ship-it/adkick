@@ -1,4 +1,4 @@
-# Czysty Odtwarzacz - aktualizator (Harmonogram zadan: co 3 godziny i przy logowaniu).
+# AdKick - aktualizator (Harmonogram zadan: co 3 godziny i przy logowaniu).
 # 1) Pobiera latest.json; gdy jest nowsza wersja: zip -> sprawdzenie sumy SHA-256 -> rozpakowanie do "nowa".
 # 2) Podmienia pliki wtyczki TYLKO gdy przegladarki sa zamkniete (Chrome wczyta je przy nastepnym uruchomieniu).
 #    Podmiana pod dzialajaca przegladarka bywala niestabilna, dlatego jej nie robimy.

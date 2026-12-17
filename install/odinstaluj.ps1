@@ -1,4 +1,4 @@
-# Czysty Odtwarzacz - odinstalowanie (Windows): usuwa zadanie aktualizacji i pliki.
+# AdKick - odinstalowanie (Windows): usuwa zadanie aktualizacji i pliki.
 # Wtyczke usun tez w przegladarce: chrome://extensions -> Usun.
 $Dir = Join-Path $env:LOCALAPPDATA 'CzystyOdtwarzacz'
 Unregister-ScheduledTask -TaskName 'Czysty Odtwarzacz - aktualizacja' -Confirm:$false -ErrorAction SilentlyContinue

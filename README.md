@@ -1,4 +1,4 @@
-# Czysty Odtwarzacz
+# AdKick
 
 Darmowa, otwarta wtyczka do Chrome, Edge i Firefoksa: blokuje reklamy i śledzenie, usuwa reklamy z YouTube
 i przyspiesza ładowanie stron. **Instalacja i pliki: strona projektu na GitHub Pages** (link w opisie repozytorium).

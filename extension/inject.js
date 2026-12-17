@@ -66,6 +66,20 @@
     }
     return o;
   };
+  // Kafelki reklam w siatkach (strona główna, wyniki wyszukiwania, panel obok filmu): usuwamy je z danych,
+  // zanim YouTube ułoży siatkę. Samo ukrycie (CSS) zostawiało białe dziury, bo reklama zajmowała miejsce w rzędzie.
+  const isAdItem = (x) => !!(x && typeof x === "object" && (x.adSlotRenderer || x.richItemRenderer?.content?.adSlotRenderer
+    || x.promotedSparklesWebRenderer || x.searchPyvRenderer || x.promotedVideoRenderer || x.compactPromotedVideoRenderer));
+  const dropAds = (o, d = 0) => {
+    if (!o || typeof o !== "object" || d > 60) return o;
+    if (Array.isArray(o)) {
+      for (let j = o.length - 1; j >= 0; j--) { if (isAdItem(o[j])) { o.splice(j, 1); hit(); } else dropAds(o[j], d + 1); }
+      return o;
+    }
+    for (const k in o) { const v = o[k]; if (v && typeof v === "object") dropAds(v, d + 1); }
+    return o;
+  };
+  const GRID_URLS = ["/youtubei/v1/browse", "/youtubei/v1/next", "/youtubei/v1/search", "/youtubei/v1/guide"];
 
   // 1) Pierwsze załadowanie strony (dane wbudowane w HTML)
   let initial;
@@ -76,13 +90,24 @@
       set: (v) => { performance.mark("yt-initial-response"); initial = off("init") ? v : strip(v); performance.mark("yt-initial-stripped"); },
     });
   } catch (_) {}
+  let initialData;
+  try {
+    Object.defineProperty(window, "ytInitialData", {
+      configurable: true,
+      get: () => initialData,
+      set: (v) => { initialData = off("grid") ? v : dropAds(v); },
+    });
+  } catch (_) {}
 
   // 2) Nawigacja wewnątrz YouTube: YouTube robi fetch(...).json() – czyścimy wynik po sparsowaniu
   const origJson = Response.prototype.json;
   Response.prototype.json = function () {
     const p = origJson.call(this);
     const u = this.url;
-    return !off("json") && u && URLS.some((x) => u.includes(x)) ? p.then(strip) : p;
+    if (off("json") || !u) return p;
+    const grid = !off("grid") && GRID_URLS.some((x) => u.includes(x));
+    if (URLS.some((x) => u.includes(x))) return p.then((o) => (grid ? dropAds(strip(o)) : strip(o)));
+    return grid ? p.then(dropAds) : p;
   };
 
   // 3) Dane parsowane przez JSON.parse (np. wbudowane w stronę)

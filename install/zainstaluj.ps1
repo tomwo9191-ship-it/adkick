@@ -1,9 +1,9 @@
-# Czysty Odtwarzacz - instalacja dla Chrome / Edge / Brave / Opera (Windows 10/11)
+# AdKick - instalacja dla Chrome / Edge / Brave / Opera (Windows 10/11)
 # Uruchom w PowerShell:  irm __PAGES__/zainstaluj.ps1 | iex
 # Co robi: pobiera wtyczke do %LOCALAPPDATA%\CzystyOdtwarzacz\wtyczka, dodaje zadanie w Harmonogramie zadan,
 # ktore co 3 godziny pobiera nowa wersje i instaluje ja przy zamknietej przegladarce.
 # Odinstalowanie: irm __PAGES__/odinstaluj.ps1 | iex
-param([string]$Folder = '')  # opcjonalnie: wlasny folder wtyczki, np. -Folder "$HOME\Desktop\Czysty Odtwarzacz"
+param([string]$Folder = '')  # opcjonalnie: wlasny folder wtyczki, np. -Folder "$HOME\Desktop\AdKick"
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'  # bez paska postepu pobieranie w PowerShell 5.1 jest wielokrotnie szybsze
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -14,7 +14,7 @@ if ($Folder) { $Ext = $Folder }
 $Task = 'Czysty Odtwarzacz - aktualizacja'
 
 Write-Host ''
-Write-Host 'Czysty Odtwarzacz - instalacja' -ForegroundColor Yellow
+Write-Host 'AdKick - instalacja' -ForegroundColor Yellow
 New-Item -ItemType Directory -Force -Path $Dir | Out-Null
 Set-Content -Path (Join-Path $Dir 'adres.txt') -Value $Base -Encoding ASCII
 if ($Folder) { [IO.File]::WriteAllText((Join-Path $Dir 'folder.txt'), $Folder) } elseif (Test-Path (Join-Path $Dir 'folder.txt')) { Remove-Item (Join-Path $Dir 'folder.txt') }
@@ -31,7 +31,7 @@ $t1 = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(10) -RepetitionIn
 $t2 = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $t2.Delay = 'PT30S'  # przy logowaniu, zanim otworzysz przegladarke - wtedy mozna bezpiecznie podmienic pliki
 $set = New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfNetworkAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 20) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
-Register-ScheduledTask -TaskName $Task -Description 'Pobiera nowe wersje wtyczki Czysty Odtwarzacz' -Action $action -Trigger @($t1, $t2) -Settings $set -Force | Out-Null
+Register-ScheduledTask -TaskName $Task -Description 'Pobiera nowe wersje wtyczki AdKick' -Action $action -Trigger @($t1, $t2) -Settings $set -Force | Out-Null
 
 Set-Clipboard -Value $Ext
 Write-Host ''
