@@ -1,4 +1,6 @@
 (() => {
+  if (self.__ytxContent) return; // już działa (np. wstrzyknięty ponownie po aktualizacji)
+  self.__ytxContent = 1;
   // Przełączniki diagnostyczne: localStorage.ytx_off = "css,..." wyłącza stylowanie
   const flags = (localStorage.getItem("ytx_off") || "").split(",");
   if (flags.includes("css")) document.documentElement.classList.add("ytx-nocss");
@@ -32,7 +34,10 @@
     }
     if (!video.isConnected) video = player.querySelector("video");
     if (!video) return;
-    if (player.classList.contains("ad-showing") || player.classList.contains("ad-interrupting")) {
+    // Reklama: klasa odtwarzacza ALBO widoczne elementy interfejsu reklamy (YouTube zmienia nazwy klas)
+    const adUi = player.querySelector(".ytp-ad-player-overlay, .ytp-ad-player-overlay-layout, .ytp-ad-preview-container, .ytp-ad-duration-remaining, .ytp-ad-badge, .ytp-ad-persistent-progress-bar-container, .ytp-ad-simple-ad-badge");
+    const adVisible = !!(adUi && adUi.getClientRects().length);
+    if (player.classList.contains("ad-showing") || player.classList.contains("ad-interrupting") || adVisible) {
       if (!saved) { saved = { muted: video.muted, rate: video.playbackRate }; bump("ads"); }
       video.muted = true;
       video.playbackRate = 16;
@@ -57,7 +62,7 @@
     if (v && v.paused && v.currentTime > 0) v.play().catch(() => {});
     bump("enf");
   };
-  if (!(localStorage.getItem("ytx_off") || "").includes("tick")) setInterval(() => { tick(); enforcement(); }, 400);
+  if (!(localStorage.getItem("ytx_off") || "").includes("tick")) setInterval(() => { tick(); enforcement(); }, 250);
 
   // Pomiar: ile trwa start filmu (konsola F12 → "[YT]")
   let t0 = performance.now();

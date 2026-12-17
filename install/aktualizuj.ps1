@@ -3,7 +3,8 @@
 # 2) Podmienia pliki wtyczki TYLKO gdy przegladarki sa zamkniete (Chrome wczyta je przy nastepnym uruchomieniu).
 #    Podmiana pod dzialajaca przegladarka bywala niestabilna, dlatego jej nie robimy.
 # Parametr -Teraz: podmien od razu (uzywa instalator, gdy wtyczka nie jest jeszcze wczytana).
-param([switch]$Teraz)
+# Parametr -Czekaj: poczekaj (do 15 min), az zamkniesz przegladarke, i od razu zainstaluj nowa wersje.
+param([switch]$Teraz, [switch]$Czekaj)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'  # bez paska postepu pobieranie w PowerShell 5.1 jest wielokrotnie szybsze
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -49,12 +50,18 @@ try {
   # 2) podmien, gdy przegladarki sa zamkniete (albo -Teraz)
   if ((Test-Path (Join-Path $New 'manifest.json')) -and (Get-Stamp $New) -ne $cur) {
     $running = @(Get-Process -Name $Browsers -ErrorAction SilentlyContinue).Count -gt 0
+    if ($running -and $Czekaj) {
+      Write-Host 'Nowa wersja jest gotowa. Zamknij przegladarke (wszystkie okna) - zainstaluje ja od razu...' -ForegroundColor Yellow
+      $limit = (Get-Date).AddMinutes(15)
+      while ($running -and (Get-Date) -lt $limit) { Start-Sleep 2; $running = @(Get-Process -Name $Browsers -ErrorAction SilentlyContinue).Count -gt 0 }
+    }
     if ($Teraz -or -not $running) {
       New-Item -ItemType Directory -Force -Path $Ext | Out-Null
       & robocopy $New $Ext /MIR /XF update-check.json /XD _metadata /R:2 /W:2 /NFL /NDL /NJH /NJS /NP | Out-Null
       if ($LASTEXITCODE -ge 8) { throw "robocopy blad $LASTEXITCODE" }
       Remove-Item $New -Recurse -Force
       Write-Log ("zainstalowano wersje " + (Get-Content (Join-Path $Ext 'manifest.json') -Raw | ConvertFrom-Json).version)
+      if ($Czekaj) { Write-Host 'Zainstalowano. Mozesz otworzyc przegladarke.' -ForegroundColor Green }
     }
   }
   Write-Check $true 'ok'

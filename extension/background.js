@@ -221,6 +221,19 @@ const setup = async (reason) => {
     await chrome.storage.local.set({ loadedStamp: stamp ? stamp.version : "", updateReady: false });
   }
 };
-chrome.runtime.onInstalled.addListener(() => setup("installed"));
+// Karty YouTube otwarte PRZED wczytaniem/aktualizacją wtyczki nie mają jej skryptów (Chrome dodaje je tylko
+// nowo ładowanym stronom) – wstrzykujemy je od razu, żeby reklamy nie przechodziły do odświeżenia karty.
+const injectExisting = async () => {
+  const tabs = await chrome.tabs.query({ url: ["*://www.youtube.com/*", "*://m.youtube.com/*", "*://music.youtube.com/*"] }).catch(() => []);
+  for (const t of tabs) {
+    const target = { tabId: t.id };
+    try {
+      await chrome.scripting.executeScript({ target, files: ["yt-rules.js", "inject.js"], world: "MAIN" });
+      await chrome.scripting.executeScript({ target, files: ["content.js"] });
+      await chrome.scripting.insertCSS({ target, files: ["styles.css"] });
+    } catch (_) {}
+  }
+};
+chrome.runtime.onInstalled.addListener(() => { setup("installed"); injectExisting(); });
 chrome.runtime.onStartup.addListener(() => setup("startup"));
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === "ytx-maint") selfHeal().then(checkUpdate).catch(() => {}); });

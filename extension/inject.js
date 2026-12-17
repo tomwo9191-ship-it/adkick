@@ -1,6 +1,10 @@
 // Kontekst strony. Zero dodatkowych opóźnień: nie klonujemy i nie przepisujemy odpowiedzi sieciowych,
 // tylko usuwamy klucze reklam z już sparsowanego obiektu.
 (() => {
+  // już działa w tej karcie (np. wstrzyknięty ponownie po aktualizacji wtyczki)
+  const MARK = Symbol.for("ytx.inject");
+  if (window[MARK]) { try { delete window.__ytxRules; } catch (_) {} return; }
+  try { Object.defineProperty(window, MARK, { value: 1 }); } catch (_) {}
   const OFF = (localStorage.getItem("ytx_off") || "").split(",");
   const off = (k) => OFF.includes(k);
   // Reguły z list uBO (yt-rules.js, odświeżane codziennie) + stałe reguły własne – działa nawet gdy pliku brak.
