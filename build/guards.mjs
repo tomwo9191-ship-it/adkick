@@ -41,10 +41,12 @@ export function runGuards(dir) {
   // (b) okienko anty-adblock "bka" woła ytd-player.pause()
   const inj2 = rd("inject.js");
   check(!/Array\.prototype\.push\s*=/.test(inj2), "inject.js podmienia Array.prototype.push (przeładowania na sygnał 104/105 – film staje, wersja 3.8.2)");
-  check(/ytx_on/.test(inj2) && /let variant = -1;/.test(inj2), "inject.js: własny mechanizm wariantów włączony domyślnie (konflikt z filtrem uBO, wersja 3.8.2)");
+  // 3.8.4: pętla 105 bajtów przy starcie – parametr tylko dla ponowienia filmu bez danych (na stałe = filmy stoją)
+  check(/yt-reload stall/.test(inj2) && /starved\(v\.videoId\)/.test(inj2) && /RETRY = "eAFgAQ"/.test(inj2) && /n >= 2/.test(inj2), "inject.js bez ponowienia zawieszonego startu filmu (wersja 3.8.4)");
+  check(!/delete v\.streamingData/.test(inj2) && !/clientScreen\s*[:=]\s*["']?CHANNEL["']/.test(inj2), "inject.js usuwa streamingData albo używa wariantu CHANNEL (film stoi >15 s, wersja 3.8.4)");
   check(/bkaEnforcement|yt-bka-pause-ignored/.test(inj2), "inject.js bez ignorowania pauzy od okienka anty-adblock (wersja 3.8.2)");
   // 3.8.3: stały pomiar startu i samodostrajanie (kopnięcie zawieszonego startu, AV1 → VP9 przy gubieniu klatek)
-  check(/ytx_q/.test(inj2) && /yt-tune kick/.test(inj2) && /ytx_av1auto/.test(inj2), "inject.js bez pomiaru jakości i samodostrajania (wersja 3.8.3)");
+  check(/ytx_q/.test(inj2) && /ytx_av1auto/.test(inj2), "inject.js bez pomiaru jakości i samodostrajania (wersja 3.8.3)");
   // 3.8.1: reklamy migały przez pierwsze sekundy – ukrywanie musi działać od pierwszej klatki
   const csAll = (man.content_scripts || []);
   check(csAll.some((c) => (c.css || []).includes("generic-static.css") && (c.matches || []).includes("<all_urls>")), "manifest: brak statycznego CSS ogólnego (generic-static.css) – reklamy migają na starcie (wersja 3.8.1)");
@@ -63,7 +65,8 @@ export function runGuards(dir) {
   if (iso) check(/holding\.wp\.pl/.test(iso), "brak reguł list okien zgód (uBO annoyances-cookies) w scriptletach (wersja 3.7.1)");
   // 3.7: zapamiętany zapasowy wariant zapytania YouTube musi wygasać (wariant 1 na stałe = przewijanie filmu 4–13 s)
   const inj = rd("inject.js");
-  check(/864e5/.test(inj) && /VKEY/.test(inj), "inject.js: wariant zapytania YouTube zapamiętywany bez wygasania (wersja 3.7)");
+  // (3.8.4: wariant w ogóle nie jest już zapamiętywany)
+  check(!/ytx_variant/.test(inj), "inject.js zapamiętuje wariant zapytania YouTube (wersja 3.7/3.8.4)");
   // 3.7: samonaprawa zatrzymania filmu po przewinięciu
   check(/seekfix/.test(inj) && /playVideo\(\)/.test(inj), "inject.js bez samonaprawy pauzy po przewinięciu filmu (wersja 3.7)");
   // 3.4/3.6: WP – reklamy w siatce i blokady

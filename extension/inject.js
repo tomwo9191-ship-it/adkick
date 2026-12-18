@@ -90,13 +90,6 @@
       set: (v) => {
         performance.mark("yt-initial-response");
         initial = off("init") ? v : strip(v);
-        // Strumień wbudowany w stronę ma doklejone oczekiwanie na reklamę. Bez niego odtwarzacz od razu sam pobiera
-        // film – już z parametrem bez reklam (pkt 4). Szybciej niż wczytywanie filmu ponownie (~0,4 s, równiej).
-        if (!off("sd") && variant >= 0 && v && v.streamingData && location.pathname === "/watch") {
-          delete v.streamingData;
-          firstStart = false;
-          performance.mark("yt-nosd");
-        }
         performance.mark("yt-initial-stripped");
       },
     });
@@ -131,92 +124,81 @@
     return r;
   };
 
-  // 4) YouTube wstrzymuje film na czas wyciętej reklamy (reklamy wszyte w strumień "SABR/SSAP"):
-  //    po wycięciu reklamy czarny ekran 10-20 s. Sposób z aktualnych filtrów uBlock Origin: zapytanie o film
-  //    z dodatkowym parametrem, dla którego serwer nie dokleja reklam ani oczekiwania. Gdy serwer każe czekać
-  //    (sygnał w strumieniu) albo film nie dostaje danych – wczytaj go ponownie już z tym parametrem.
-  //    Działający wariant jest zapamiętywany (localStorage.ytx_variant). Wyłączenie: ytx_off=screen.
-  const VARIANTS = [{ params: "oAEBogYBLg" }, { params: "eAFgAQ" }, { clientScreen: "CHANNEL" }];
-  // Zapamiętany zapasowy wariant ważny 24 h – potem znów najlepszy (0). Wcześniej raz przełączony wariant zostawał
-  // na zawsze, a z wariantem 1 przewijanie filmu trwało 4–13 s (zamiast ~2 s).
-  const VKEY = "ytx_variant";
-  const saveVariant = () => { try { if (variant > 0) localStorage.setItem(VKEY, variant + "|" + Date.now()); else localStorage.removeItem(VKEY); } catch (_) {} };
-  // 3.8.2: WYŁĄCZONE domyślnie. Aktualne filtry uBO (wykonywane przez wtyczkę jako scriptlety) mają własny, codziennie
-  // poprawiany mechanizm: wybór wariantu przez znacznik w userAgent i przeładowanie TYLKO przy prawdziwym zawieszeniu
-  // (bufor 0 s, rozdzielczość 0x0). Ten starszy, własny mechanizm działał równolegle – inne parametry zapytania
-  // i przeładowania na sam sygnał 104/105 bajtów – więc oba przeładowywały film na zmianę: film stał albo sam się
-  // pauzował zaraz po kliknięciu. Włączenie do diagnostyki: localStorage.ytx_on = "screen".
-  let variant = -1;
-  if ((localStorage.getItem("ytx_on") || "").includes("screen") && !off("screen")) {
-    const [v, at] = (localStorage.getItem(VKEY) || "").split("|");
-    variant = at && Date.now() - +at < 864e5 ? Math.min(VARIANTS.length - 1, Math.max(0, +v || 0)) : 0;
-  }
-  const premium = () => {
-    try { return /YOUTUBE_PREMIUM_LOGO/.test(document.getElementById("masthead")?.getAttribute("logo-type") || "") || document.querySelector("ytd-topbar-logo-renderer #logo-icon")?.getAttribute?.("logo-type") === "YOUTUBE_PREMIUM_LOGO"; } catch (_) { return false; }
-  };
+  // 4) Zawieszony start filmu: kółko na czarnym ekranie (zmierzone w Chrome, 3.8.4).
+  //    Na zapytanie o strumień serwer odsyła czasem 105 bajtów zamiast filmu ("pobierz dane filmu od nowa").
+  //    Odtwarzacz sam ponawia /player po ~0,7 s i często znów dostaje 105 bajtów – tak nawet 5 razy i więcej,
+  //    każda runda to ponad sekunda czarnego ekranu. Ponowne /player dla filmu, który jest już w odtwarzaczu i nie
+  //    ma żadnych danych, dostaje więc parametr z filtrów uBlock Origin: "eAFgAQ" przerywa pętlę za pierwszym razem.
+  //    Sprawdzone gorsze: "oAEBogYBLg" (często kolejne 105 bajtów), clientScreen CHANNEL (>15 s), parametr na stałe
+  //    w każdym zapytaniu (nie zapobiega, 1 film stał >20 s), ponowienie bez parametru (2 z 5 stały >20 s).
+  //    Wyłączenie: ytx_off=screen.
   const origStr = JSON.stringify;
+  const RETRY = "eAFgAQ";
+  const starved = (id) => {
+    const p = document.getElementById("movie_player"), v = p && p.querySelector("video");
+    return !!v && v.readyState === 0 && location.pathname === "/watch" && p.getVideoData?.()?.video_id === id;
+  };
   JSON.stringify = function (v, ...rest) {
     try {
-      const cl = v && typeof v === "object" && v.context && v.context.client;
-      if (variant >= 0 && cl && cl.clientName === "WEB" && v.playbackContext && v.playbackContext.contentPlaybackContext && v.videoId
-        && !/^\/(shorts|embed)\//.test(location.pathname) && !premium()) {
-        const t = VARIANTS[variant];
-        if (t.clientScreen) cl.clientScreen = t.clientScreen; else v.params = t.params;
-        performance.mark("yt-variant " + variant);
+      if (v && typeof v === "object" && v.videoId && v.context?.client?.clientName === "WEB" && v.playbackContext?.contentPlaybackContext
+        && !off("screen") && starved(v.videoId)) {
+        v.params = RETRY;
+        performance.mark("yt-retry-param");
       }
     } catch (_) {}
     return origStr.call(this, v, ...rest);
   };
-  const tries = {};
-  let lastReload = -1e9, reloaded = false;
-  const reload = (why) => {
-    if (variant < 0 || !location.pathname.startsWith("/watch") || performance.now() - lastReload < 2500 || premium()) return;
-    const p = document.getElementById("movie_player");
-    const id = new URLSearchParams(location.search).get("v");
-    if (!p || !id || typeof p.loadVideoById !== "function") return;
-    const n = (tries[id] = (tries[id] || 0) + 1);
-    if (n > 3) return;
-    if (n > 1 && variant < VARIANTS.length - 1) variant++; // poprzedni wariant nie pomógł – następny
-    lastReload = performance.now(); reloaded = true;
-    performance.mark("yt-reload " + why + " " + n);
-    try {
-      const t = Math.floor(p.getCurrentTime?.() || 0) || parseInt(new URLSearchParams(location.search).get("t") || "0", 10) || 0;
-      p.loadVideoById(id, t);
-    } catch (_) {}
-  };
-  document.addEventListener("playing", (e) => {
-    if (!reloaded || e.target.tagName !== "VIDEO") return;
-    reloaded = false;
-    saveVariant();
-  }, true);
-  // (3.8.2: usunięte przeładowanie na sygnał 104/105 bajtów i podmiana Array.prototype.push – robi to filtr uBO,
-  //  i to tylko gdy film naprawdę stoi)
-  // Pierwsze wejście na stronę filmu: odpowiedź wbudowana w HTML jest bez parametru (zwykle z doklejonym
-  // oczekiwaniem) – od razu wczytaj film ponownie z parametrem, zamiast czekać na zawieszenie.
-  let firstStart = true;
-  document.addEventListener("loadstart", (e) => {
-    if (!firstStart || e.target.tagName !== "VIDEO") return;
-    firstStart = false;
-    if (variant >= 0 && !premium() && !off("early")) setTimeout(() => reload("init"), 0);
-  }, true);
-  // Zapas: film bez danych (readyState 0) mimo braku reklamy przez ponad 1,2 s
-  let stuckSince = 0;
-  setInterval(() => {
-    if (variant < 0 || !location.pathname.startsWith("/watch") || document.hidden) { stuckSince = 0; return; }
-    const p = document.getElementById("movie_player");
-    const v = p && p.querySelector("video");
-    if (!p || !v || typeof p.getPlayerState !== "function") return;
-    const st = p.getPlayerState();
-    const stuck = !p.classList.contains("ad-showing") && v.readyState === 0 && (st === -1 || st === 3);
-    if (!stuck) { stuckSince = 0; return; }
-    if (!stuckSince) { stuckSince = performance.now(); return; }
-    if (performance.now() - stuckSince >= 1200) { stuckSince = 0; reload("wd"); }
-  }, 200);
+  // Zapas, gdy odtwarzacz sam nie ponawia: 5 s bez żadnych danych → wczytaj film jeszcze raz (najwyżej 2 razy).
+  // Gdy 4 ostatnie takie ponowienia nie pomogły, mechanizm wyłącza się na 7 dni.
+  if (!off("screen")) {
+    const readQ = () => { try { return origParse(localStorage.getItem("ytx_q") || "{}"); } catch (_) { return {}; } };
+    const isMain = (t) => t && t.tagName === "VIDEO" && t.closest && t.closest("#movie_player");
+    const tries = new Map(); // id filmu → liczba ponowień
+    let loadAt = 0, retryAt = 0;
+    // wynik ponowienia: ms do obrazu albo 99999, gdy film nie ruszył (przeszedłeś do innego)
+    const result = (ms) => {
+      retryAt = 0;
+      const q = readQ();
+      q.r = (Array.isArray(q.r) ? q.r : []).concat(ms).slice(-8);
+      if (q.r.length >= 4 && q.r.slice(-4).every((x) => x > 6000)) { q.roff = Date.now(); q.r = []; }
+      try { localStorage.setItem("ytx_q", origStr(q)); } catch (_) {}
+      if (ms > 6000) return;
+      try {
+        const d = new Date().toISOString().slice(0, 10);
+        let h = origParse(localStorage.getItem("ytx_health") || "{}");
+        if (h.d !== d) h = { d, strip: 0, ads: 0, skip: 0 };
+        h.kick = (h.kick || 0) + 1;
+        localStorage.setItem("ytx_health", origStr(h));
+      } catch (_) {}
+    };
+    document.addEventListener("loadstart", (e) => { if (isMain(e.target) && !loadAt) loadAt = performance.now(); }, true);
+    document.addEventListener("yt-navigate-start", () => { loadAt = 0; if (retryAt) result(99999); });
+    document.addEventListener("playing", (e) => { if (retryAt && isMain(e.target)) result(Math.round(performance.now() - retryAt)); }, true);
+    setInterval(() => {
+      if (!loadAt) return;
+      if (document.hidden || location.pathname !== "/watch") { loadAt = performance.now(); return; }
+      const p = document.getElementById("movie_player"), v = p && p.querySelector("video");
+      if (!v || typeof p.getPlayerState !== "function") return;
+      if (v.readyState > 0) { loadAt = 0; return; }
+      const id = new URLSearchParams(location.search).get("v") || "", n = tries.get(id) || 0;
+      // stan 3 = buforuje (nie: zatrzymany, czeka na kliknięcie)
+      if (performance.now() - loadAt < 5000 || p.getPlayerState() !== 3 || p.classList.contains("ad-showing")) return;
+      loadAt = 0;
+      const r = p.getPlayerResponse?.();
+      if (!id || n >= 2 || p.getVideoData?.()?.video_id !== id || r?.playabilityStatus?.status !== "OK") return;
+      const q = readQ();
+      if (q.roff && Date.now() - q.roff < 7 * 864e5) return;
+      tries.set(id, n + 1);
+      retryAt = retryAt || performance.now();
+      performance.mark("yt-reload stall " + (n + 1));
+      try { p.loadVideoById(id, Math.floor(p.getCurrentTime?.() || 0) || +r.playerConfig?.playbackStartConfig?.startSeconds || 0); } catch (_) {}
+    }, 200);
+  }
 
   // 5) Samonaprawa po przewinięciu filmu (klik w pasek postępu, strzałki, rozdziały).
   //    YouTube przy przewijaniu sam robi pauza → przewinięcie → odtwarzanie. Gdy film grał, a po przewinięciu
   //    zostaje zatrzymany, choć go nie zatrzymałeś – wznawiamy. Gdy dane nie przychodzą: po 5 s ponawiamy
-  //    przewinięcie, zawieszenie przejmuje filtr uBO. Wyłączenie: ytx_off=seekfix.
+  //    przewinięcie, dłuższe zawieszenie przejmuje filtr uBO. Wyłączenie: ytx_off=seekfix.
   if (!off("seekfix")) {
     let intentAt = -1e9, playingAt = -1e9, seekAt = 0, wasPlaying = false, step = 0, selfSeek = false, down = false;
     const now = () => performance.now();
@@ -332,15 +314,14 @@
 
   // 8) Stały pomiar jakości i samodostrajanie (3.8.3). Mierzymy na Twoim komputerze: czas od kliknięcia do
   //    obrazu, zawieszenia na starcie i zgubione klatki. Na tej podstawie wtyczka sama zmienia zachowanie:
-  //    - film bez danych 3 s po starcie (czarny ekran, kółko) → jedno "kopnięcie" (ponowne żądanie od bieżącego
-  //      miejsca). Jeśli 4 ostatnie kopnięcia nie pomogły, wyłącza je na 7 dni (nie szkodzi na próżno);
+  //    - zawieszony start → ponowienie z sekcji 4, które samo się wyłącza, gdy nie pomaga;
   //    - AV1 gubi ponad 8% klatek w 2 filmach → przełącza na VP9 na 7 dni.
   //    Wyniki: localStorage.ytx_q (okienko wtyczki pokazuje medianę startu). Wyłączenie: ytx_off=tune.
   if (!off("tune")) {
     const Q = () => { try { return origParse(localStorage.getItem("ytx_q") || "{}"); } catch (_) { return {}; } };
     const saveQ = (q) => { try { localStorage.setItem("ytx_q", origStr(q)); } catch (_) {} };
     const push = (a, v, n) => { a = Array.isArray(a) ? a : []; a.push(v); return a.slice(-n); };
-    let clickT = 0, startT = 0, vid = "", started = false, kicked = 0, kickedVid = "";
+    let clickT = 0, startT = 0, vid = "", started = false;
     const userGesture = () => { clickT = performance.now(); };
     addEventListener("pointerdown", userGesture, true);
     addEventListener("keydown", (e) => { if (e.key === "Enter") userGesture(); }, true);
@@ -355,40 +336,12 @@
     document.addEventListener("playing", (e) => {
       if (!mainVideo(e.target) || player()?.classList.contains("ad-showing")) return;
       const now = performance.now();
-      if (kicked) {
-        const q = Q(); q.k = push(q.k, Math.round(now - kicked), 8); saveQ(q); kicked = 0;
-      }
       if (started || !startT) return;
       started = true;
       const ms = Math.round(now - startT); startT = 0;
       if (ms > 60000) return;
       const q = Q(); q.s = push(q.s, ms, 30); q.at = Date.now(); saveQ(q);
     }, true);
-    // Zawieszenie na starcie: brak danych (readyState 0) 3 s, bez reklamy, karta widoczna, nie Twoja pauza
-    let stuckSince = 0;
-    setInterval(() => {
-      const p = player(), v = p && p.querySelector("video");
-      if (!p || !v || document.hidden || !location.pathname.startsWith("/watch") || typeof p.getPlayerState !== "function") { stuckSince = 0; return; }
-      const st = p.getPlayerState();
-      const stuck = !p.classList.contains("ad-showing") && v.readyState === 0 && (st === -1 || st === 3) && !started;
-      if (!stuck) { stuckSince = 0; return; }
-      if (!stuckSince) { stuckSince = performance.now(); return; }
-      if (performance.now() - stuckSince < 3000 || kickedVid === vid) return;
-      const q = Q();
-      if (q.koff && Date.now() - q.koff < 7 * 864e5) return;
-      const k = (q.k || []).slice(-4);
-      if (k.length >= 4 && k.every((x) => x > 4000)) { q.koff = Date.now(); saveQ(q); return; }
-      kickedVid = vid; kicked = performance.now(); stuckSince = 0;
-      performance.mark("yt-tune kick");
-      try { p.seekTo(Math.max(0, p.getCurrentTime() || 0), true); } catch (_) {}
-      try {
-        const d = new Date().toISOString().slice(0, 10);
-        let h = origParse(localStorage.getItem("ytx_health") || "{}");
-        if (h.d !== d) h = { d, strip: 0, ads: 0, skip: 0 };
-        h.kick = (h.kick || 0) + 1;
-        localStorage.setItem("ytx_health", origStr(h));
-      } catch (_) {}
-    }, 250);
     // Zgubione klatki na AV1 – sprawdzane co 30 s grania (pełny obraz, karta widoczna)
     let lastQ = null;
     setInterval(() => {
