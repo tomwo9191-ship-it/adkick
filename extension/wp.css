@@ -4,6 +4,9 @@
 [class*="wp-sticky-rail-top"] > div:has(> div.h-0),
 [class*="wp-live-sticky-offset-top"] > div:has(> div.h-0),
 [class*="has-[div[class~=closed]]"] > div:has(> div.h-0) { display: none !important; }
+/* reklama natywna w siatce artykułów ("Najlepsze kapsułki… REKLAMA") – WP chowa wtedy zwykły artykuł z tej komórki; pokazujemy go z powrotem */
+.wp-native-regular-teaser { display: none !important; }
+div:has(> .wp-native-regular-teaser) > .wp-teaser-regular { display: flex !important; }
 /* baner przyklejony do dołu ekranu (np. Media Expert) – bez ruszania odtwarzacza wideo */
 #bottom-sticky-container:not(:has(video)) { display: none !important; }
 /* sekcja "ofert" złożona wyłącznie z materiałów sponsorowanych */
