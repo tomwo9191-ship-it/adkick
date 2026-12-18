@@ -41,6 +41,7 @@ export function runGuards(dir) {
   // (b) okienko anty-adblock "bka" woła ytd-player.pause()
   const inj2 = rd("inject.js");
   check(!/Array\.prototype\.push\s*=/.test(inj2), "inject.js podmienia Array.prototype.push (przeładowania na sygnał 104/105 – film staje, wersja 3.8.2)");
+  check(/\(fresh\(\) \|\| bka\(\)\)/.test(inj2), "inject.js: pauza od okienka anty-adblock ignorowana tylko ze znacznikiem – po ponowieniu film sam się pauzuje (wersja 3.8.5)");
   // 3.8.4: pętla 105 bajtów przy starcie – parametr tylko dla ponowienia filmu bez danych (na stałe = filmy stoją)
   check(/yt-reload stall/.test(inj2) && /starved\(v\.videoId\)/.test(inj2) && /RETRY = "eAFgAQ"/.test(inj2) && /n >= 2/.test(inj2), "inject.js bez ponowienia zawieszonego startu filmu (wersja 3.8.4)");
   check(!/delete v\.streamingData/.test(inj2) && !/clientScreen\s*[:=]\s*["']?CHANNEL["']/.test(inj2), "inject.js usuwa streamingData albo używa wariantu CHANNEL (film stoi >15 s, wersja 3.8.4)");

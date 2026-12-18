@@ -134,6 +134,7 @@
   //    Wyłączenie: ytx_off=screen.
   const origStr = JSON.stringify;
   const RETRY = "eAFgAQ";
+  let lastTry = 0; // ostatnie wczytanie albo ponowienie filmu
   const starved = (id) => {
     const p = document.getElementById("movie_player"), v = p && p.querySelector("video");
     return !!v && v.readyState === 0 && location.pathname === "/watch" && p.getVideoData?.()?.video_id === id;
@@ -142,13 +143,14 @@
     try {
       if (v && typeof v === "object" && v.videoId && v.context?.client?.clientName === "WEB" && v.playbackContext?.contentPlaybackContext
         && !off("screen") && starved(v.videoId)) {
-        v.params = RETRY;
+        v.params = RETRY; lastTry = performance.now();
         performance.mark("yt-retry-param");
       }
     } catch (_) {}
     return origStr.call(this, v, ...rest);
   };
-  // Zapas, gdy odtwarzacz sam nie ponawia: 5 s bez żadnych danych → wczytaj film jeszcze raz (najwyżej 2 razy).
+  // Zapas, gdy odtwarzacz sam nie ponawia: 2,5 s bez danych od ostatniego wczytania/ponowienia (albo 6 s od pierwszego)
+  // → wczytaj film jeszcze raz (najwyżej 2 razy).
   // Gdy 4 ostatnie takie ponowienia nie pomogły, mechanizm wyłącza się na 7 dni.
   if (!off("screen")) {
     const readQ = () => { try { return origParse(localStorage.getItem("ytx_q") || "{}"); } catch (_) { return {}; } };
@@ -171,18 +173,18 @@
         localStorage.setItem("ytx_health", origStr(h));
       } catch (_) {}
     };
-    document.addEventListener("loadstart", (e) => { if (isMain(e.target) && !loadAt) loadAt = performance.now(); }, true);
+    document.addEventListener("loadstart", (e) => { if (isMain(e.target)) { lastTry = performance.now(); loadAt = loadAt || lastTry; } }, true);
     document.addEventListener("yt-navigate-start", () => { loadAt = 0; if (retryAt) result(99999); });
     document.addEventListener("playing", (e) => { if (retryAt && isMain(e.target)) result(Math.round(performance.now() - retryAt)); }, true);
     setInterval(() => {
       if (!loadAt) return;
-      if (document.hidden || location.pathname !== "/watch") { loadAt = performance.now(); return; }
+      if (document.hidden || location.pathname !== "/watch") { loadAt = lastTry = performance.now(); return; }
       const p = document.getElementById("movie_player"), v = p && p.querySelector("video");
       if (!v || typeof p.getPlayerState !== "function") return;
       if (v.readyState > 0) { loadAt = 0; return; }
       const id = new URLSearchParams(location.search).get("v") || "", n = tries.get(id) || 0;
       // stan 3 = buforuje (nie: zatrzymany, czeka na kliknięcie)
-      if (performance.now() - loadAt < 5000 || p.getPlayerState() !== 3 || p.classList.contains("ad-showing")) return;
+      if ((performance.now() - lastTry < 2500 && performance.now() - loadAt < 6000) || p.getPlayerState() !== 3 || p.classList.contains("ad-showing")) return;
       loadAt = 0;
       const r = p.getPlayerResponse?.();
       if (!id || n >= 2 || p.getVideoData?.()?.video_id !== id || r?.playabilityStatus?.status !== "OK") return;
@@ -261,8 +263,18 @@
   //    po kliknięciu. Usunięcie polecenia z odpowiedzi blokuje start filmu (sprawdzone), więc zostawiamy je,
   //    a ignorujemy samą pauzę z ytd-player, gdy w bieżącej odpowiedzi jest to okienko. Twoje pauzy (klik, spacja)
   //    idą bezpośrednio do odtwarzacza, nie przez ytd-player.pause(). Okienko jest ukryte (styles.css, content.js).
+  //    3.8.5: ponowienie z sekcji 4 (i przeładowanie z filtra uBO) podmienia odpowiedź na taką bez tego okienka, ale
+  //    polecenie z pierwszej odpowiedzi i tak się wykonuje – film pauzował się 1–2 s po starcie (3 z 5 ponowionych).
+  //    Dlatego przez 15 s od wczytania filmu ignorujemy każdą pauzę z ytd-player, o ile nie kliknąłeś ani nie
+  //    nacisnąłeś klawisza już po rozpoczęciu wczytywania.
   //    Wyłączenie: ytx_off=bka.
   if (!off("bka")) {
+    let startAt = -1e9, gestureAt = -1e9;
+    document.addEventListener("loadstart", (e) => {
+      if (e.target.tagName === "VIDEO" && e.target.closest && e.target.closest("#movie_player")) startAt = performance.now();
+    }, true);
+    for (const t of ["pointerdown", "keydown"]) addEventListener(t, () => { gestureAt = performance.now(); }, true);
+    const fresh = () => performance.now() - startAt < 15000 && gestureAt < startAt;
     const bka = () => {
       try {
         const m = document.getElementById("movie_player")?.getPlayerResponse?.()?.auxiliaryUi?.messageRenderers;
@@ -275,7 +287,7 @@
         const orig = el.pause;
         el.__adkP = 1;
         el.pause = function () {
-          if (bka() && location.pathname.startsWith("/watch")) { performance.mark("yt-bka-pause-ignored"); return; }
+          if (location.pathname.startsWith("/watch") && (fresh() || bka())) { performance.mark("yt-bka-pause-ignored"); return; }
           return orig.apply(this, arguments);
         };
       }
