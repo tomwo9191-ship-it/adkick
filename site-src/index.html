@@ -41,15 +41,15 @@
         <button class="copy" data-copy="cmd">Kopiuj polecenie</button>
       </li>
       <li>W przeglądarce otwórz <code>chrome://extensions</code> (Edge: <code>edge://extensions</code>) i włącz <b>Tryb dewelopera</b>.</li>
-      <li>Kliknij <b>Załaduj rozpakowane</b> i wklej ścieżkę, którą instalator skopiował do schowka (<code>%LOCALAPPDATA%\CzystyOdtwarzacz\wtyczka</code>).</li>
+      <li>Kliknij <b>Załaduj rozpakowane</b> i wklej ścieżkę, którą instalator skopiował do schowka (<code>%LOCALAPPDATA%\AdKick\wtyczka</code>).</li>
     </ol>
     <p class="mut">Instalator dodaje zadanie, które co 3 godziny pobiera nową wersję i instaluje ją, gdy przeglądarka jest zamknięta – działa od następnego uruchomienia przeglądarki. Odinstalowanie: <code>irm __PAGES__/odinstaluj.ps1 | iex</code>.<br>
-    Inny system: pobierz <a href="czysty-odtwarzacz-chrome.zip">czysty-odtwarzacz-chrome.zip</a>, rozpakuj i załaduj jak w punkcie 3 (bez automatycznych aktualizacji).</p>
+    Inny system: pobierz <a href="adkick-chrome.zip">adkick-chrome.zip</a>, rozpakuj i załaduj jak w punkcie 3 (bez automatycznych aktualizacji).</p>
   </section>
 
   <section>
     <h2>Firefox (128 lub nowszy)</h2>
-    <p id="ff">Kliknij <a href="czysty-odtwarzacz-firefox.xpi">czysty-odtwarzacz-firefox.xpi</a> i potwierdź instalację. Aktualizacje przychodzą automatycznie.</p>
+    <p id="ff">Kliknij <a href="adkick-firefox.xpi">adkick-firefox.xpi</a> i potwierdź instalację. Aktualizacje przychodzą automatycznie.</p>
   </section>
 
   <section>
@@ -76,8 +76,8 @@
     const d = new Date(j.built);
     document.getElementById("st").textContent = "Wersja " + j.version + " · filtry z " + d.toLocaleString("pl-PL", { dateStyle: "short", timeStyle: "short" });
   }).catch(() => {});
-  fetch("czysty-odtwarzacz-firefox.xpi", { method: "HEAD" }).then((r) => {
-    if (!r.ok) document.getElementById("ff").innerHTML = 'Podpisana wersja dla Firefoksa jeszcze nie jest dostępna. Do testów: <a href="czysty-odtwarzacz-firefox-niepodpisany.zip">wersja niepodpisana</a> (about:debugging → Załaduj tymczasowy dodatek).';
+  fetch("adkick-firefox.xpi", { method: "HEAD" }).then((r) => {
+    if (!r.ok) document.getElementById("ff").innerHTML = 'Podpisana wersja dla Firefoksa jeszcze nie jest dostępna. Do testów: <a href="adkick-firefox-niepodpisany.zip">wersja niepodpisana</a> (about:debugging → Załaduj tymczasowy dodatek).';
   }).catch(() => {});
 </script>
 </body>

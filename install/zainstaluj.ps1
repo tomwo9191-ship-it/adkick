@@ -1,6 +1,6 @@
 # AdKick - instalacja dla Chrome / Edge / Brave / Opera (Windows 10/11)
 # Uruchom w PowerShell:  irm __PAGES__/zainstaluj.ps1 | iex
-# Co robi: pobiera wtyczke do %LOCALAPPDATA%\CzystyOdtwarzacz\wtyczka, dodaje zadanie w Harmonogramie zadan,
+# Co robi: pobiera wtyczke do %LOCALAPPDATA%\AdKick\wtyczka, dodaje zadanie w Harmonogramie zadan,
 # ktore co 3 godziny pobiera nowa wersje i instaluje ja przy zamknietej przegladarce.
 # Odinstalowanie: irm __PAGES__/odinstaluj.ps1 | iex
 param([string]$Folder = '')  # opcjonalnie: wlasny folder wtyczki, np. -Folder "$HOME\Desktop\AdKick"
@@ -8,10 +8,21 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'  # bez paska postepu pobieranie w PowerShell 5.1 jest wielokrotnie szybsze
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $Base = '__PAGES__'
-$Dir = Join-Path $env:LOCALAPPDATA 'CzystyOdtwarzacz'
+$Dir = Join-Path $env:LOCALAPPDATA 'AdKick'
 $Ext = Join-Path $Dir 'wtyczka'
+$Task = 'AdKick - aktualizacja'
+# Przejscie ze starej nazwy (Czysty Odtwarzacz): wtyczka zostaje w dotychczasowym folderze - przegladarka
+# wczytuje ja z tej sciezki, wiec jej przeniesienie wymagaloby ponownego "Zaladuj rozpakowane".
+$OldDir = Join-Path $env:LOCALAPPDATA 'CzystyOdtwarzacz'
+$OldTask = 'Czysty Odtwarzacz - aktualizacja'
+if (-not $Folder -and (Test-Path $OldDir)) {
+  $of = Join-Path $OldDir 'folder.txt'
+  if (Test-Path $of) { $Folder = (Get-Content $of -Raw).Trim() }
+  elseif (Test-Path (Join-Path $OldDir 'wtyczka\manifest.json')) { $Folder = Join-Path $OldDir 'wtyczka' }
+}
+Unregister-ScheduledTask -TaskName $OldTask -Confirm:$false -ErrorAction SilentlyContinue
+if (Test-Path $OldDir) { Get-ChildItem $OldDir -Exclude 'wtyczka' | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue }
 if ($Folder) { $Ext = $Folder }
-$Task = 'Czysty Odtwarzacz - aktualizacja'
 
 Write-Host ''
 Write-Host 'AdKick - instalacja' -ForegroundColor Yellow

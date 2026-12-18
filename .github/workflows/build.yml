@@ -40,7 +40,7 @@ jobs:
       - name: Poprzednia wersja (do kontroli liczby reguł)
         run: |
           mkdir -p dist/chrome
-          if curl -fsSL "$PAGES/czysty-odtwarzacz-chrome.zip" -o prev.zip; then unzip -q -o prev.zip -d dist/chrome || true; fi
+          if curl -fsSL "$PAGES/adkick-chrome.zip" -o prev.zip || curl -fsSL "$PAGES/czysty-odtwarzacz-chrome.zip" -o prev.zip; then unzip -q -o prev.zip -d dist/chrome || true; fi
           rm -f dist/chrome/build-stamp.json prev.zip
 
       - name: Budowa (reguły uBOL, scriptlety uBO, kosmetyka, wersja Firefox)
@@ -91,23 +91,23 @@ jobs:
           mkdir -p site/firefox
           VER=$(node -p "require('./dist/chrome/manifest.json').version")
           STAMP=$(node -p "require('./dist/chrome/build-stamp.json').version")
-          (cd dist/chrome && zip -qr -X ../../site/czysty-odtwarzacz-chrome.zip . -x "_metadata/*")
-          (cd dist/firefox && zip -qr -X ../../site/czysty-odtwarzacz-firefox-niepodpisany.zip . -x "_metadata/*")
-          SHA=$(sha256sum site/czysty-odtwarzacz-chrome.zip | cut -d' ' -f1)
-          node -e "require('fs').writeFileSync('site/latest.json', JSON.stringify({version:'$VER', stamp:'$STAMP', chrome:'czysty-odtwarzacz-chrome.zip', sha256:'$SHA', built:new Date().toISOString()}, null, 1))"
+          (cd dist/chrome && zip -qr -X ../../site/adkick-chrome.zip . -x "_metadata/*")
+          (cd dist/firefox && zip -qr -X ../../site/adkick-firefox-niepodpisany.zip . -x "_metadata/*")
+          SHA=$(sha256sum site/adkick-chrome.zip | cut -d' ' -f1)
+          node -e "require('fs').writeFileSync('site/latest.json', JSON.stringify({version:'$VER', stamp:'$STAMP', chrome:'adkick-chrome.zip', sha256:'$SHA', built:new Date().toISOString()}, null, 1))"
           for f in install/*.ps1; do sed "s|__PAGES__|$PAGES|g" "$f" > "site/$(basename "$f")"; done
           sed "s|__PAGES__|$PAGES|g; s|__VERSION__|$VER|g" site-src/index.html > site/index.html
           cp dist/chrome/update-check.json site/status.json
           XPI=$(ls dist/ff-signed/*.xpi 2>/dev/null | head -n1 || true)
           if [ -n "$XPI" ]; then
-            cp "$XPI" "site/firefox/czysty-odtwarzacz-$VER.xpi"
-            cp "$XPI" site/czysty-odtwarzacz-firefox.xpi
-            node -e "require('fs').writeFileSync('site/firefox/updates.json', JSON.stringify({addons:{'czysty-odtwarzacz@github':{updates:[{version:'$VER', update_link:'$PAGES/firefox/czysty-odtwarzacz-$VER.xpi'}]}}}, null, 1))"
+            cp "$XPI" "site/firefox/adkick-$VER.xpi"
+            cp "$XPI" site/adkick-firefox.xpi
+            node -e "require('fs').writeFileSync('site/firefox/updates.json', JSON.stringify({addons:{'czysty-odtwarzacz@github':{updates:[{version:'$VER', update_link:'$PAGES/firefox/adkick-$VER.xpi'}]}}}, null, 1))"
           elif curl -fsSL "$PAGES/firefox/updates.json" -o site/firefox/updates.json; then
             # bez nowego podpisu: zostaw poprzednią podpisaną wersję Firefoksa
             OLD=$(node -p "require('./site/firefox/updates.json').addons['czysty-odtwarzacz@github'].updates[0].version")
-            curl -fsSL "$PAGES/firefox/czysty-odtwarzacz-$OLD.xpi" -o "site/firefox/czysty-odtwarzacz-$OLD.xpi" || true
-            curl -fsSL "$PAGES/czysty-odtwarzacz-firefox.xpi" -o site/czysty-odtwarzacz-firefox.xpi || true
+            curl -fsSL "$PAGES/firefox/adkick-$OLD.xpi" -o "site/firefox/adkick-$OLD.xpi" || true
+            curl -fsSL "$PAGES/adkick-firefox.xpi" -o site/adkick-firefox.xpi || true
           fi
           # wyniki testów: nowe (gdy porównanie było w tym przebiegu) albo poprzednie z GitHub Pages
           if [ -f test-report.json ]; then cp test-report.json site/test-report.json; else curl -fsSL "$PAGES/test-report.json" -o site/test-report.json || true; fi

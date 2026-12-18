@@ -1,4 +1,4 @@
-! Title: Własne poprawki YT Czysty Odtwarzacz
+! Title: Własne poprawki AdKick
 ! Składnia uBlock Origin. Wczytywane przy każdej budowie (build.mjs / update.mjs), nie jest nadpisywane.
 !
 ! --- WP (wp.pl, money.pl, o2.pl, pudelek.pl …): reklama "screening" – baner na górze + tapeta po bokach
