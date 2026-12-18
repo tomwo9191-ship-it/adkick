@@ -26,11 +26,17 @@ const SOURCES = {
   easyprivacy: ["https://easylist.to/easylist/easyprivacy.txt"],
   // polskie filtry + uzupełnienie dla uBlock Origin (scriptlety i reguły proceduralne, m.in. dla WP/Onetu)
   // (adblock.txt dołącza przez !#include uzupełnienia: adblock_suplement.txt i adblock_ublock.txt)
-  polish: ["https://raw.githubusercontent.com/MajkiIT/polish-ads-filter/master/polish-adblock-filters/adblock.txt"],
+  // + polskie filtry RODO/ciasteczkowe (okna zgód na polskich stronach)
+  polish: ["https://raw.githubusercontent.com/MajkiIT/polish-ads-filter/master/polish-adblock-filters/adblock.txt",
+    "https://raw.githubusercontent.com/MajkiIT/polish-ads-filter/master/cookies_filters/adblock_cookies.txt",
+    // EasyList Cookie (Fanboy, wersja dla uBO) – wymagana przez polskie filtry RODO
+    "https://secure.fanboy.co.nz/fanboy-cookiemonster_ubo.txt"],
   // filtry uBO + "quick fixes" (tam najszybciej trafiają poprawki na nowe sztuczki YouTube)
   // + "unbreak": wyjątki naprawiające strony zepsute przez inne listy
   ubo: ["https://ublockorigin.github.io/uAssets/filters/filters.txt", "https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt",
-    "https://ublockorigin.github.io/uAssets/filters/unbreak.txt", "https://ublockorigin.github.io/uAssets/filters/privacy.txt"],
+    "https://ublockorigin.github.io/uAssets/filters/unbreak.txt", "https://ublockorigin.github.io/uAssets/filters/privacy.txt",
+    // okna zgód na cookies (uBO "Cookie notices"): ukrywanie + automatyczne wybranie odmowy/ustawień domyślnych
+    "https://ublockorigin.github.io/uAssets/filters/annoyances-cookies.txt"],
 };
 const MIN_KB = { easylist: 500, easyprivacy: 500, polish: 100, ubo: 150 };
 // Pliki wtyczki tworzone przez build.mjs
@@ -210,7 +216,7 @@ async function main() {
   const prevStamp = fs.existsSync(stampFile) ? JSON.parse(fs.readFileSync(stampFile, "utf8")) : null;
   // własne poprawki (lists/custom.txt) i wersja silnika budowy też wymuszają przebudowę
   const srcFiles = fs.readdirSync(SRC, { recursive: true }).map(String).filter((f) => fs.statSync(path.join(SRC, f)).isFile()).sort();
-  const customHash = hash([path.join(DIR, "lists", "custom.txt"), path.join(DIR, "build.mjs"), path.join(DIR, "update.mjs"), path.join(DIR, "ubo-scriptlets.mjs"),
+  const customHash = hash([path.join(DIR, "lists", "custom.txt"), path.join(DIR, "build.mjs"), path.join(DIR, "update.mjs"), path.join(DIR, "ubo-scriptlets.mjs"), path.join(DIR, "scriptlet-overrides.mjs"),
     path.join(DIR, "vendor", "ubol", "VERSION"), path.join(DIR, "vendor", "ubo-resources", "VERSION"), ...srcFiles.map((f) => path.join(SRC, f))]
     .map((f) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8") : "")).join("|"));
   if (!prevStamp || prevStamp.custom !== customHash) changed = true;

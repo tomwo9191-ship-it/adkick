@@ -34,6 +34,12 @@ export function runGuards(dir) {
     const fn = main.slice(main.indexOf("function trustedPreventDomBypass("), main.indexOf("function trustedPreventDomBypass(") + 4000);
     check(/adkick\.domBypass/.test(fn) && !/proxyApplyFn\(methodPath/.test(fn), "trusted-prevent-dom-bypass owija metodę DOM (błąd 'Blocked script execution' przypisany wtyczce, wersja 3.7)");
   }
+  // 3.7.1: odczyt stylów strony co 300 ms (wpfast) / innerText odtwarzaczy co 150 ms (speed) = stałe przeliczanie strony
+  check(!/setInterval\(unlock/.test(rd("wpfast.js")), "wpfast.js sprawdza blokadę przewijania w pętli co 300 ms (wersja 3.7.1)");
+  check(!/\}, 150\);/.test(speed), "speed.js: pętla odtwarzaczy WP co 150 ms (wersja 3.7.1)");
+  // 3.7.1: listy okien zgód (uBO "Cookie notices" + polskie RODO) muszą być w budowie – ich reguła dla WP klika "Ustawienia zaawansowane"
+  const iso = rd("scriptlets/isolated.js");
+  if (iso) check(/holding\.wp\.pl/.test(iso), "brak reguł list okien zgód (uBO annoyances-cookies) w scriptletach (wersja 3.7.1)");
   // 3.7: zapamiętany zapasowy wariant zapytania YouTube musi wygasać (wariant 1 na stałe = przewijanie filmu 4–13 s)
   const inj = rd("inject.js");
   check(/864e5/.test(inj) && /VKEY/.test(inj), "inject.js: wariant zapytania YouTube zapamiętywany bez wygasania (wersja 3.7)");
@@ -43,6 +49,7 @@ export function runGuards(dir) {
   const wp = rd("wp.css");
   check(/\.wp-native-regular-teaser/.test(wp), "wp.css bez ukrywania reklam natywnych WP (wersja 3.6.1)");
   check(/\.exit-popup/.test(wp), "wp.css bez ukrywania okna 'Zanim wyjdziesz' (wersja 3.6)");
+  check(/Ustawienia zaawansowane/.test(rd("wpfast.js")) && !/Akceptuję/.test(rd("wpfast.js").replace(/\/\/.*$/gm, "")), "wpfast.js: brak obsługi okna zgód WP albo klika Akceptuję (wersja 3.7.1)");
   check(/scrollLockTimeout/.test(rd("wpadv.js")), "wpadv.js bez neutralizacji blokady przewijania WP (wersja 3.5)");
   // 3.4: YouTube bez miniodtwarzacza
   check(/miniplayer-is-active/.test(rd("content.js")), "content.js bez zamykania miniodtwarzacza YouTube (wersja 3.4)");

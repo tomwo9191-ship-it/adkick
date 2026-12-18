@@ -23,6 +23,62 @@
       .observe(document.documentElement, { childList: true, subtree: true });
   }
 
+  // Okno zgód WP ("Cenimy Twoją prywatność", pojawia się też dopiero po przewinięciu strony):
+  // od razu niewidoczne, a w tle "Ustawienia zaawansowane" → "Zapisz" bez zmieniania przełączników
+  // (zgody nieobowiązkowe są tam domyślnie wyłączone). WP zapamiętuje decyzję – okno nie wraca.
+  // Nigdy nie klikamy "Akceptuję…" ani "Włączam wszystko". Wyłączenie: ytx_off=wpcmp.
+  if (!OFF.includes("wpcmp")) {
+    const txt = (b) => (b.textContent || "").replace(/\s+/g, " ").trim();
+    const btn = (root, re) => [...root.querySelectorAll("button")].find((b) => re.test(txt(b)));
+    const isCmp = (e) => e.querySelector('a[href*="holding.wp.pl"]') || /Cenimy Twoją prywatność|Ustawienia zaawansowane/.test(e.textContent || "");
+    // ekran "zapłać albo zaakceptuj" (wp.pl po odmowie): NIC nie klikamy – tylko chowamy okno
+    const PAY = /Nadal odrzucam|chcę zapłacić|jednak akceptuję zgody|Odrzucam zgody i płacę/i;
+    const hideNow = (ov) => {
+      ov.__adkCmp = 2;
+      ov.style.setProperty("display", "none", "important");
+      for (const e of [document.documentElement, document.body]) if (e) { e.style.removeProperty("overflow"); e.style.setProperty("overflow", "auto", "important"); }
+    };
+    const bump = () => {
+      try {
+        const d = new Date().toISOString().slice(0, 10);
+        let h = JSON.parse(localStorage.getItem("ytx_health") || "{}");
+        if (h.d !== d) h = { d };
+        h.cmp = (h.cmp || 0) + 1;
+        localStorage.setItem("ytx_health", JSON.stringify(h));
+      } catch (_) {}
+    };
+    let tries = 0;
+    const handle = (ov) => {
+      if (PAY.test(ov.textContent || "")) return hideNow(ov);
+      if (ov.__adkCmp || tries >= 3) return;
+      ov.__adkCmp = 1; tries++;
+      ov.style.setProperty("visibility", "hidden", "important"); // bez mignięcia okna
+      const adv = btn(ov, /^Ustawienia zaawansowane$/i);
+      if (adv) adv.click();
+      let n = 0;
+      const step = () => {
+        if (PAY.test(ov.textContent || "")) return hideNow(ov);
+        const save = btn(ov, /^Zapisz$/i);
+        if (save) { save.click(); bump(); }
+        else if (++n < 40) return setTimeout(step, 100);
+        // zapas: gdyby okno zostało (np. ekran płatności, zmieniona budowa) – usuń je z widoku i odblokuj przewijanie
+        setTimeout(() => { if (ov.isConnected && ov.__adkCmp !== 2) hideNow(ov); }, 2500);
+      };
+      setTimeout(step, 150);
+    };
+    const scan = () => {
+      if (!document.body) return;
+      for (const e of document.body.children) {
+        if (e.tagName !== "DIV" || e.__adkCmp === 2 || getComputedStyle(e).position !== "fixed") continue;
+        if (PAY.test(e.textContent || "")) hideNow(e);
+        else if (!e.__adkCmp && isCmp(e) && btn(e, /^Ustawienia zaawansowane$/i)) handle(e);
+      }
+    };
+    let tm = 0;
+    new MutationObserver(() => { if (!tm) tm = setTimeout(() => { tm = 0; scan(); }, 120); })
+      .observe(document.documentElement, { childList: true, subtree: true });
+  }
+
   // Blokada przewijania: plansza reklamowa ustawia body na position:absolute o wysokości ekranu
   // (albo overflow:hidden) i zdejmuje to dopiero po kilkunastu sekundach. Gdy plansza jest ukryta
   // (nic nie zasłania ekranu), od razu przywracamy normalne przewijanie.
@@ -49,16 +105,25 @@
     set(document.documentElement, { overflow: "visible", height: "auto" });
     set(document.body, { overflow: "visible", position: "static", height: "auto", "max-height": "none", top: "auto" });
   };
-  // natychmiast, gdy użytkownik próbuje przewinąć, oraz co chwilę przez pierwsze 40 s
-  // (przy kółku myszy: najwyżej raz na klatkę i nie częściej niż co 250 ms – każdy odczyt stylów przy każdym
-  //  "ząbku" kółka wymuszał przeliczanie strony w trakcie przewijania)
-  const EV = ["wheel", "keydown", "touchstart"];
-  let raf = 0, last = 0;
-  const soon = () => {
-    if (raf || performance.now() - last < 250) return;
-    raf = requestAnimationFrame(() => { raf = 0; last = performance.now(); unlock(); });
+  // Sprawdzamy TYLKO gdy strona zmienia klasę/styl <html> albo <body> (tak zakłada blokadę) oraz gdy kółko myszy
+  // nie przesunęło strony. (Wcześniej co 300 ms i przy każdym ząbku kółka – każdy odczyt stylów wymuszał
+  // przeliczanie całej strony: ~0,2 s procesora na dobreprogramy.pl w kilka sekund przewijania.)
+  let raf = 0;
+  const soon = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; unlock(); }); };
+  const mo = new MutationObserver(soon);
+  const watch = () => {
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
+    if (document.body) mo.observe(document.body, { attributes: true, attributeFilter: ["class", "style"] });
   };
-  for (const t of EV) addEventListener(t, soon, { capture: true, passive: true });
-  const iv = setInterval(unlock, 300);
-  setTimeout(() => { clearInterval(iv); for (const t of EV) removeEventListener(t, soon, { capture: true }); }, 40000);
+  watch();
+  if (!document.body) document.addEventListener("DOMContentLoaded", () => { watch(); soon(); }, { once: true });
+  addEventListener("load", soon, { once: true });
+  let wt = 0;
+  const onWheel = () => {
+    if (wt) return;
+    const y = scrollY;
+    wt = setTimeout(() => { wt = 0; if (scrollY === y) unlock(); }, 200); // kółko nic nie przewinęło = może blokada
+  };
+  for (const t of ["wheel", "keydown", "touchstart"]) addEventListener(t, onWheel, { capture: true, passive: true });
+  setTimeout(() => mo.disconnect(), 120000);
 })();

@@ -125,10 +125,12 @@ async function gate(dir) {
       // YouTube: błędy przypisane wtyczce + przewijanie filmu (po przewinięciu film ma grać dalej)
       try { fails.push(...(await ytTest(c))); } catch (e) { console.log("YouTube test pominięty:", e.message); }
       // płynność przewijania stron: wtyczka nie może sama blokować strony
-      for (const u of ["https://www.wp.pl/", "https://www.onet.pl/"]) {
+      for (const u of ["https://www.wp.pl/", "https://www.onet.pl/", "https://www.dobreprogramy.pl/ktos-chce-wylaczyc-polski-internet-ujawniamy-kulisy-atakow,7346633505184224a", "https://www.interia.pl/"]) {
         try {
           const r = await scrollTest(c, u);
           console.log("płynność", u, JSON.stringify(r));
+          // po przewinięciu nic nie może zasłaniać strony (okna zgód WP pojawiały się dopiero po przewinięciu – wersja 3.7.1)
+          if (r.overlay) fails.push(`${u}: po przewinięciu stronę zasłania okno: "${r.overlay}"`);
           if (r.extMax > 250) fails.push(`${u}: skrypt wtyczki blokował stronę ${r.extMax} ms`);
           if (r.extProfMs > 1500) fails.push(`${u}: skrypty wtyczki zajęły ${r.extProfMs} ms CPU w 12 s przewijania (${r.extTop.slice(0, 2).join(", ")})`);
         } catch (e) { console.log("płynność pominięta", u, e.message); }
@@ -148,7 +150,8 @@ async function gate(dir) {
 async function ytTest(c) {
   const fails = [];
   await c.send("Network.setCookie", { name: "SOCS", value: "CAI", domain: ".youtube.com", path: "/", secure: true }).catch(() => {});
-  for (const vid of ["dQw4w9WgXcQ", "jNQXAC9IVRw"]) {
+  // ten sam film dwa razy: pierwsze wejście może przeładować stronę (zapis odmowy w oknie zgody YouTube)
+  for (const vid of ["dQw4w9WgXcQ", "dQw4w9WgXcQ", "jNQXAC9IVRw"]) {
     const { targetId } = await c.send("Target.createTarget", { url: "about:blank" });
     const { sessionId: s } = await c.send("Target.attachToTarget", { targetId, flatten: true });
     const errs = [];
@@ -186,6 +189,9 @@ async function ytTest(c) {
       await sleep(1000);
       if (errs.length) fails.push("YouTube: błędy w konsoli pochodzące z wtyczki: " + [...new Set(errs)].slice(0, 3).join(" | "));
       if (played) break;
+    } catch (e) {
+      if (!/navigated|closed|Execution context/.test(e.message)) throw e;
+      console.log("YouTube: strona przeładowana w trakcie testu – ponawiam");
     } finally { off(); await c.send("Target.closeTarget", { targetId }).catch(() => {}); }
   }
   return fails;
@@ -260,6 +266,13 @@ const LOAF_READ = `(()=>{const E=window.__adkLoaf||[];const ext=(s)=>/^chrome-ex
   for(const k in by)by[k]=Math.round(by[k]);
   return {frames200:E.filter(e=>e.duration>200).length,frames500:E.filter(e=>e.duration>500).length,maxFrame:Math.round(Math.max(0,...E.map(e=>e.duration))),
     block:Math.round(E.reduce((a,e)=>a+e.blockingDuration,0)),extMs:Math.round(extMs),extMax:Math.round(extMax),by,styles:document.querySelectorAll('style').length}})()`;
+// Okno zasłaniające stronę (zgody na cookies/RODO, "wyłącz AdBlocka", newsletter…): widoczny element
+// position:fixed na dużą część ekranu z tekstem o zgodach/prywatności/blokowaniu. Zwraca początek tekstu albo null.
+const OVERLAY_PROBE = `(()=>{const W=innerWidth,H=innerHeight;const RE=/prywatno|cookie|ciasteczk|zgod[ayęe]|RODO|privacy|consent|adblock|blokowanie reklam|wyłącz.{0,20}(blok|adblock)/i;
+  for(const e of document.querySelectorAll('body *')){const cs=getComputedStyle(e);if(cs.position!=='fixed'||cs.display==='none'||cs.visibility==='hidden'||+cs.opacity<0.1)continue;
+    const r=e.getBoundingClientRect();if(r.width<W*0.4||r.height<H*0.25||r.bottom<=0||r.top>=H)continue;
+    const t=(e.innerText||'').replace(/\s+/g,' ').trim();if(t.length>40&&RE.test(t))return t.slice(0,90)}
+  return null})()`;
 async function scrollTest(c, u) {
   const p = await openPage(c, u, 2500);
   const s = p.sessionId;
@@ -281,6 +294,7 @@ async function scrollTest(c, u) {
   const { profile } = await c.send("Profiler.stop", {}, s);
   const r = await evalIn(c, s, LOAF_READ);
   r.scrollY = await evalIn(c, s, "Math.round(scrollY)");
+  r.overlay = await evalIn(c, s, OVERLAY_PROBE).catch(() => null);
   // czas CPU (self time) funkcji z plików wtyczki, wg pliku i funkcji
   const dt = new Map();
   profile.samples.forEach((id, i) => dt.set(id, (dt.get(id) || 0) + (profile.timeDeltas[i] || 0)));
@@ -342,6 +356,22 @@ if (mode === "gate") await gate(args[0]);
 else if (mode === "yt") { // szybki test samego YouTube: node ci-test.mjs yt <ext>
   const { proc, ws } = await launch(9331); const c = await connect(ws);
   try { if (args[0]) { await loadExt(c, args[0]); await sleep(4000); } const f = await ytTest(c); console.log(f.length ? "NIEUDANE: " + f.join(" | ") : "YouTube: OK"); } finally { c.close(); proc.kill(); }
+}
+else if (mode === "ov") { // podgląd okien zasłaniających stronę: node ci-test.mjs ov <ext> <url>
+  const { proc, ws } = await launch(9332); const c = await connect(ws);
+  try {
+    if (args[0] && args[0] !== "-") { await loadExt(c, args[0]); await sleep(4000); }
+    const p = await openPage(c, args[1], 1500);
+    for (let i = 0; i < 10; i++) {
+      await c.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: 800, y: 450, deltaX: 0, deltaY: 600 }, p.sessionId).catch(() => {});
+      await sleep(1500);
+      const o = await evalIn(c, p.sessionId, OVERLAY_PROBE + "").catch((e) => "err " + e.message);
+      const b = await evalIn(c, p.sessionId, `[...document.querySelectorAll('button')].filter(b=>b.getClientRects().length&&/zgod|akcept|odrzu|ustawienia|zapisz|płac|przejdź/i.test(b.textContent)).map(b=>b.textContent.trim().slice(0,40)).join(' | ')`).catch(() => "");
+      console.log(i, Math.round(await evalIn(c, p.sessionId, "scrollY")), JSON.stringify(o), "|| przyciski:", b);
+      if (o && process.env.OV_PATH) console.log(await evalIn(c, p.sessionId, `(()=>{const W=innerWidth,H=innerHeight;for(const e of document.querySelectorAll('body *')){const cs=getComputedStyle(e);if(cs.position!=='fixed'||cs.display==='none'||cs.visibility==='hidden')continue;const r=e.getBoundingClientRect();if(r.width<W*0.4||r.height<H*0.25)continue;let ch=[],x=e;for(let k=0;k<6&&x;k++){ch.push(x.tagName+(x.id?'#'+x.id:'')+'.'+String(x.className).slice(0,40));x=x.parentElement}return ch.join(' < ')+' | iframes:'+[...e.querySelectorAll('iframe')].map(f=>f.src.slice(0,60)).join(',')}})()`));
+    }
+    console.log("health", await evalIn(c, p.sessionId, "localStorage.ytx_health||''").catch(() => ""));
+  } finally { c.close(); proc.kill(); }
 }
 else if (mode === "perf") { if (!(await perf(...args))) process.exit(1); }
 else if (mode === "compare") await compare(...args);

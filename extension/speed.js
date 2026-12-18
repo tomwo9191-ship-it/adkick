@@ -113,9 +113,11 @@ function speedUp() {
       if (SKIP.test(txt) || /pomi[ńn]|skip/i.test(e.target.closest("button,[role=button],div,span,a") ? (e.target.closest("button,[role=button],div,span,a").textContent || "").slice(0, 40) : "") || e.target.closest("button,[role=button]")) return; // przyciski playera działają
       e.stopImmediatePropagation(); e.preventDefault(); // klik w obraz reklamy = nic
     }, true);
+    // co 400 ms i tylko odtwarzacze, w których coś gra (odczyt innerText wymusza przeliczenie układu strony)
     setInterval(() => {
       if (document.hidden || !document.querySelector("video")) return;
       document.querySelectorAll(PL).forEach((pl) => {
+        if (!pl.classList.contains("ytx-ad") && ![...pl.querySelectorAll("video")].some((v) => !v.paused)) return;
         if (!inAd(pl)) { pl.classList.remove("ytx-ad"); pl.querySelectorAll("video").forEach((v) => { if (v.__ff) { v.__ff = 0; v.playbackRate = 1; } v.__sk = 0; }); return; }
         pl.classList.add("ytx-ad");
         const btn = [...pl.querySelectorAll("button,[role=button],div,span,a")].find((b) => b.children.length < 3 && SKIP.test(b.textContent || "") && b.getClientRects().length);
@@ -127,7 +129,7 @@ function speedUp() {
           }
         });
       });
-    }, 150);
+    }, 400);
     // reklama krótkiego wideo: przewiń od razu po wczytaniu metadanych
     document.addEventListener("loadedmetadata", (e) => {
       const v = e.target;
