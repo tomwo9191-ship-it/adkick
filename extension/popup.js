@@ -28,13 +28,23 @@ const health = (s) => {
 const ytHealth = async () => {
   if (!/(^|\.)youtube\.com$/.test(host)) return siteHealth();
   try {
-    const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => localStorage.getItem("ytx_health") });
-    const h = JSON.parse(r.result || "{}");
+    const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => [localStorage.getItem("ytx_health"), localStorage.getItem("ytx_q"), localStorage.getItem("ytx_av1auto")] });
+    const [hs, qs, av1auto] = r.result || [];
+    const h = JSON.parse(hs || "{}");
+    const q = JSON.parse(qs || "{}");
     const today = new Date().toISOString().slice(0, 10);
     const v = h.d === today ? h : { strip: 0, ads: 0, skip: 0 };
     const el = $("hYt");
     el.hidden = false;
-    el.textContent = "YouTube dziś: usunięte reklamy " + (v.strip || 0) + " · przewinięte " + (v.ads || 0) + (v.enf ? " · okienka anty-adblock " + v.enf : "") + (v.heal ? " · naprawione zatrzymania filmu " + v.heal : "");
+    el.textContent = "YouTube dziś: usunięte reklamy " + (v.strip || 0) + " · przewinięte " + (v.ads || 0) + (v.enf ? " · okienka anty-adblock " + v.enf : "") + (v.heal ? " · naprawione zatrzymania filmu " + v.heal : "") + (v.kick ? " · odblokowane starty " + v.kick : "");
+    // Samodostrajanie (inject.js, sekcja 8): mediana czasu od kliknięcia do obrazu z ostatnich filmów
+    const s = (q.s || []).slice().sort((a, b) => a - b);
+    if (s.length >= 3) {
+      const med = s[Math.floor(s.length / 2)] / 1000;
+      el.textContent += " · start filmu: " + med.toFixed(1).replace(".", ",") + " s (" + s.length + " ost.)";
+      if (med > 4) el.classList.add("warn");
+    }
+    if (av1auto && Date.now() - +av1auto < 7 * 864e5) el.textContent += " · AV1 gubił klatki – używam VP9";
     if ((v.ads || 0) > 3 && (v.ads || 0) > (v.strip || 0)) el.classList.add("warn");
   } catch (_) {}
 };

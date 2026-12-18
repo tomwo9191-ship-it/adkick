@@ -321,9 +321,94 @@
       if (origDI) MC.decodingInfo = new Proxy(MC.decodingInfo, { apply: (t, th, a) =>
         (deny(a[0]?.video?.contentType) ? Promise.resolve({ supported: false, smooth: false, powerEfficient: false }) : Reflect.apply(t, th, a)) });
     } catch (_) {}
-    if (origDI) origDI({ type: "media-source", video: { contentType: 'video/mp4; codecs="av01.0.08M.08"', width: 1920, height: 1080, bitrate: 4e6, framerate: 30 } })
+    // 3.8.3: gdy samodostrajanie (sekcja 8) zmierzyło gubienie klatek na AV1, wymuszamy VP9 na 7 dni,
+    // niezależnie od tego, co deklaruje przeglądarka.
+    const forced = +localStorage.getItem("ytx_av1auto") || 0;
+    if (forced && Date.now() - forced < 7 * 864e5) av1 = "sw";
+    else if (origDI) origDI({ type: "media-source", video: { contentType: 'video/mp4; codecs="av01.0.08M.08"', width: 1920, height: 1080, bitrate: 4e6, framerate: 30 } })
       .then((r) => { const v = r.supported && r.powerEfficient ? "hw" : "sw"; if (v !== av1) { av1 = v; try { localStorage.setItem("ytx_av1", v); } catch (_) {} } })
       .catch(() => {});
+  }
+
+  // 8) Stały pomiar jakości i samodostrajanie (3.8.3). Mierzymy na Twoim komputerze: czas od kliknięcia do
+  //    obrazu, zawieszenia na starcie i zgubione klatki. Na tej podstawie wtyczka sama zmienia zachowanie:
+  //    - film bez danych 3 s po starcie (czarny ekran, kółko) → jedno "kopnięcie" (ponowne żądanie od bieżącego
+  //      miejsca). Jeśli 4 ostatnie kopnięcia nie pomogły, wyłącza je na 7 dni (nie szkodzi na próżno);
+  //    - AV1 gubi ponad 8% klatek w 2 filmach → przełącza na VP9 na 7 dni.
+  //    Wyniki: localStorage.ytx_q (okienko wtyczki pokazuje medianę startu). Wyłączenie: ytx_off=tune.
+  if (!off("tune")) {
+    const Q = () => { try { return origParse(localStorage.getItem("ytx_q") || "{}"); } catch (_) { return {}; } };
+    const saveQ = (q) => { try { localStorage.setItem("ytx_q", origStr(q)); } catch (_) {} };
+    const push = (a, v, n) => { a = Array.isArray(a) ? a : []; a.push(v); return a.slice(-n); };
+    let clickT = 0, startT = 0, vid = "", started = false, kicked = 0, kickedVid = "";
+    const userGesture = () => { clickT = performance.now(); };
+    addEventListener("pointerdown", userGesture, true);
+    addEventListener("keydown", (e) => { if (e.key === "Enter") userGesture(); }, true);
+    document.addEventListener("yt-navigate-start", () => { startT = clickT && performance.now() - clickT < 3000 ? clickT : performance.now(); started = false; });
+    const player = () => document.getElementById("movie_player");
+    const mainVideo = (t) => t && t.tagName === "VIDEO" && t.closest("#movie_player");
+    document.addEventListener("loadstart", (e) => {
+      if (!mainVideo(e.target)) return;
+      const id = new URLSearchParams(location.search).get("v") || "";
+      if (id !== vid) { vid = id; started = false; if (!startT) startT = performance.now(); }
+    }, true);
+    document.addEventListener("playing", (e) => {
+      if (!mainVideo(e.target) || player()?.classList.contains("ad-showing")) return;
+      const now = performance.now();
+      if (kicked) {
+        const q = Q(); q.k = push(q.k, Math.round(now - kicked), 8); saveQ(q); kicked = 0;
+      }
+      if (started || !startT) return;
+      started = true;
+      const ms = Math.round(now - startT); startT = 0;
+      if (ms > 60000) return;
+      const q = Q(); q.s = push(q.s, ms, 30); q.at = Date.now(); saveQ(q);
+    }, true);
+    // Zawieszenie na starcie: brak danych (readyState 0) 3 s, bez reklamy, karta widoczna, nie Twoja pauza
+    let stuckSince = 0;
+    setInterval(() => {
+      const p = player(), v = p && p.querySelector("video");
+      if (!p || !v || document.hidden || !location.pathname.startsWith("/watch") || typeof p.getPlayerState !== "function") { stuckSince = 0; return; }
+      const st = p.getPlayerState();
+      const stuck = !p.classList.contains("ad-showing") && v.readyState === 0 && (st === -1 || st === 3) && !started;
+      if (!stuck) { stuckSince = 0; return; }
+      if (!stuckSince) { stuckSince = performance.now(); return; }
+      if (performance.now() - stuckSince < 3000 || kickedVid === vid) return;
+      const q = Q();
+      if (q.koff && Date.now() - q.koff < 7 * 864e5) return;
+      const k = (q.k || []).slice(-4);
+      if (k.length >= 4 && k.every((x) => x > 4000)) { q.koff = Date.now(); saveQ(q); return; }
+      kickedVid = vid; kicked = performance.now(); stuckSince = 0;
+      performance.mark("yt-tune kick");
+      try { p.seekTo(Math.max(0, p.getCurrentTime() || 0), true); } catch (_) {}
+      try {
+        const d = new Date().toISOString().slice(0, 10);
+        let h = origParse(localStorage.getItem("ytx_health") || "{}");
+        if (h.d !== d) h = { d, strip: 0, ads: 0, skip: 0 };
+        h.kick = (h.kick || 0) + 1;
+        localStorage.setItem("ytx_health", origStr(h));
+      } catch (_) {}
+    }, 250);
+    // Zgubione klatki na AV1 – sprawdzane co 30 s grania (pełny obraz, karta widoczna)
+    let lastQ = null;
+    setInterval(() => {
+      const p = player(), v = p && p.querySelector("video");
+      if (!v || v.paused || document.hidden || typeof v.getVideoPlaybackQuality !== "function") { lastQ = null; return; }
+      const pq = v.getVideoPlaybackQuality();
+      if (!lastQ || pq.totalVideoFrames < lastQ.t) { lastQ = { t: pq.totalVideoFrames, d: pq.droppedVideoFrames }; return; }
+      const tot = pq.totalVideoFrames - lastQ.t, drop = pq.droppedVideoFrames - lastQ.d;
+      lastQ = { t: pq.totalVideoFrames, d: pq.droppedVideoFrames };
+      if (tot < 300) return;
+      let codec = "";
+      try { codec = String(p.getStatsForNerds?.()?.codecs || ""); } catch (_) {}
+      const q = Q();
+      q.d = push(q.d, Math.round((drop / tot) * 1000) / 10, 20);
+      if (/av01/.test(codec) && drop / tot > 0.08 && !off("codec")) {
+        q.av1s = (q.av1t && Date.now() - q.av1t < 864e5 ? q.av1s || 0 : 0) + 1; q.av1t = Date.now();
+        if (q.av1s >= 2) { q.av1s = 0; try { localStorage.setItem("ytx_av1auto", String(Date.now())); localStorage.setItem("ytx_av1", "sw"); } catch (_) {} }
+      }
+      saveQ(q);
+    }, 30000);
   }
 
   // Diagnostyka czasu startu (performance.getEntriesByType("mark"))

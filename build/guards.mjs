@@ -43,6 +43,8 @@ export function runGuards(dir) {
   check(!/Array\.prototype\.push\s*=/.test(inj2), "inject.js podmienia Array.prototype.push (przeładowania na sygnał 104/105 – film staje, wersja 3.8.2)");
   check(/ytx_on/.test(inj2) && /let variant = -1;/.test(inj2), "inject.js: własny mechanizm wariantów włączony domyślnie (konflikt z filtrem uBO, wersja 3.8.2)");
   check(/bkaEnforcement|yt-bka-pause-ignored/.test(inj2), "inject.js bez ignorowania pauzy od okienka anty-adblock (wersja 3.8.2)");
+  // 3.8.3: stały pomiar startu i samodostrajanie (kopnięcie zawieszonego startu, AV1 → VP9 przy gubieniu klatek)
+  check(/ytx_q/.test(inj2) && /yt-tune kick/.test(inj2) && /ytx_av1auto/.test(inj2), "inject.js bez pomiaru jakości i samodostrajania (wersja 3.8.3)");
   // 3.8.1: reklamy migały przez pierwsze sekundy – ukrywanie musi działać od pierwszej klatki
   const csAll = (man.content_scripts || []);
   check(csAll.some((c) => (c.css || []).includes("generic-static.css") && (c.matches || []).includes("<all_urls>")), "manifest: brak statycznego CSS ogólnego (generic-static.css) – reklamy migają na starcie (wersja 3.8.1)");
