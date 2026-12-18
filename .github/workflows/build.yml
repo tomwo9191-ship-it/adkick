@@ -53,6 +53,16 @@ jobs:
       - name: Test wtyczki w Chrome (bramka – zepsuta wersja nie zostanie opublikowana)
         run: google-chrome --version && node build/ci-test.mjs gate dist/chrome
 
+      - name: Samonaprawa – strony zepsute przez nowe reguły z list (wyłączenie skryptów list na tej domenie)
+        continue-on-error: true
+        timeout-minutes: 25
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node build/auto-heal.mjs "$GITHUB_WORKSPACE/dist/chrome" "$GITHUB_WORKSPACE/naprawy.json"
+
+      - name: Bramka po samonaprawie
+        run: node build/ci-test.mjs gate dist/chrome
+
       - name: Porównanie z uBlock Origin Lite na wielu stronach (raz dziennie i na żądanie)
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '17 5 * * *')
         continue-on-error: true
@@ -102,6 +112,7 @@ jobs:
           # wyniki testów: nowe (gdy porównanie było w tym przebiegu) albo poprzednie z GitHub Pages
           if [ -f test-report.json ]; then cp test-report.json site/test-report.json; else curl -fsSL "$PAGES/test-report.json" -o site/test-report.json || true; fi
           if [ -s site/test-report.json ]; then node build/report-html.mjs site/test-report.json site/testy.html || true; fi
+          if [ -f naprawy.json ]; then cp naprawy.json site/naprawy.json; fi
           touch site/.nojekyll
           ls -la site
 

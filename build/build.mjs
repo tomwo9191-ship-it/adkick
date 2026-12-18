@@ -179,6 +179,19 @@ fs.copyFileSync("node_modules/@adguard/extended-css/dist/extended-css.min.js", p
 const exOut = {};
 for (const [h, s] of Object.entries(except)) exOut[h] = [...s];
 fs.writeFileSync(path.join(OUT, "cosmetic-except.json"), JSON.stringify(exOut));
+// Statyczny CSS dołączany przez przeglądarkę od pierwszej klatki (manifest, bez czekania na service worker):
+// ogólne reguły "zawsze" na wszystkich stronach oraz reguły z list dla YouTube. Wyłączany na stronach wstrzymanych
+// przez użytkownika (cosmetic.js ustawia <html data-adk-off>).
+{
+  const pre = (sel) => (/^(html|:root)\b/i.test(sel) ? sel : ":root:not([data-adk-off]) " + sel);
+  fs.writeFileSync(path.join(OUT, "generic-static.css"), always.map((s) => pre(s) + "{display:none!important}").join("\n"));
+  const ytEx = new Set([...(except["youtube.com"] || []), ...(except["www.youtube.com"] || [])]);
+  const ytSel = [...new Set([...(hosts["youtube.com"] || []), ...(hosts["www.youtube.com"] || [])])].filter((x) => !ytEx.has(x));
+  const EXT = /:(-abp-[a-z-]+|has-text|contains|matches-css(-before|-after)?|xpath|upward|nth-ancestor|remove|matches-attr|matches-property|matches-path|min-text-length|watch-attr|others|if|if-not|scope)\b|\{\s*remove\s*:/;
+  const ytProc = [...(proc["youtube.com"] || []), ...(proc["www.youtube.com"] || [])].map((r) => r.replace(/:-abp-has\(/g, ":has(")).filter((r) => !EXT.test(r));
+  fs.writeFileSync(path.join(OUT, "yt-static.css"), [...ytSel.map((x) => pre(x) + "{display:none!important}"), ...ytProc].join("\n"));
+  console.log("statyczny CSS: ogólny", always.length, "| YouTube", ytSel.length + ytProc.length);
+}
 console.log("kosmetyka: w indeksie:", nIdx, "| zawsze:", always.length, "| domen:", Object.keys(hostsOut).length, "| wyjątków dla domen:", Object.keys(exOut).length);
 
 // ---------- Reguły YouTube z list uBO (aktualizowane codziennie przez update.mjs) ----------

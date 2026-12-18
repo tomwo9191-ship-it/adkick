@@ -349,6 +349,65 @@ async function perf(ext, sitesArg, outFile) {
   console.log("Płynność: OK");
   return true;
 }
+// Ile reklam widać w kolejnych chwilach wczytywania (0,3 / 0,6 / 1 / 1,5 / 2 / 3 / 5 / 8 s od nawigacji).
+// Liczone w stronie od samego początku (skrypt dodany przed wczytaniem): ramki reklam, sloty GPT/AdSense,
+// elementy z etykietą "Reklama" i kafle reklam YouTube. Reklama widoczna wcześnie, a ukryta później = mignięcie.
+const FLASH_PROBE = `(()=>{const T=[300,600,1000,1500,2000,3000,5000,8000];const out=window.__adkFlash=[];const t0=performance.timeOrigin;
+  const AD=/doubleclick|googlesyndication|adservice|adnxs|smartadserver|criteo|taboola|outbrain|adform|rubiconproject|pubmatic|amazon-adsystem|teads|adocean|openx|3lift|adsrvr|\\/ads?\\//i;
+  const vis=(e)=>{const r=e.getBoundingClientRect();if(r.width<60||r.height<40)return false;const cs=getComputedStyle(e);return cs.display!=='none'&&cs.visibility!=='hidden'&&+cs.opacity>0.05&&e.getClientRects().length>0};
+  const count=()=>{let n=0;
+    for(const f of document.querySelectorAll('iframe'))if((AD.test(f.src||'')||/^(google_ads|aswift)/.test(f.id))&&vis(f))n++;
+    for(const e of document.querySelectorAll('ins.adsbygoogle,[id^="div-gpt-ad"],[data-google-query-id],ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,ytd-display-ad-renderer,ytd-promoted-sparkles-web-renderer,#masthead-ad,ytd-banner-promo-renderer,ytd-statement-banner-renderer,.ytd-player-legacy-desktop-watch-ads-renderer,#player-ads'))if(vis(e))n++;
+    for(const l of document.querySelectorAll('span,div,p,small')){if(l.children.length||!/^\\s*(reklama|advertisement|sponsored|sponsorowane)\\s*$/i.test(l.textContent))continue;const p=l.parentElement;if(p&&vis(p)&&[...p.querySelectorAll('img,iframe')].some(vis))n++}
+    return n};
+  for(const t of T)setTimeout(()=>{try{out.push(count())}catch(e){out.push(-1)}},t);})()`;
+// Jednorazowy profil testowy: zgody na cookies jak u typowego użytkownika (bez tego portale nie ładują reklam
+// ani części treści i nie ma czego mierzyć). Wołane PRZED wczytaniem wtyczki.
+async function acceptConsents(c, sites) {
+  for (const u of sites) {
+    const p = await openPage(c, u, 2500);
+    const clicked = await evalIn(c, p.sessionId, `(()=>{const re=/^(akceptuj|akceptuję|akceptuję i przechodzę do serwisu|przejdź do serwisu|zgadzam się|accept all|zaakceptuj wszystko|akceptuj wszystko|włączam wszystko, przechodzę do serwisu|nie chcę płacić, jednak akceptuję zgody|ok, zgadzam się)$/i;
+      const all=[...document.querySelectorAll('button,a,[role=button]')];for(const f of document.querySelectorAll('iframe')){try{all.push(...f.contentDocument.querySelectorAll('button,a,[role=button]'))}catch(e){}}
+      const b=all.find(b=>re.test((b.textContent||'').replace(/\\s+/g,' ').trim()));if(b){b.click();return b.textContent.trim().slice(0,40)}return null})()`).catch(() => null);
+    await sleep(2500);
+    console.log("zgoda", u.slice(0, 40), clicked);
+    await p.done();
+  }
+}
+// Czy strona działa z wtyczką tak samo jak bez niej: tekst strony, obrazy, szare zaślepki ładowania.
+const HEALTH_PROBE = `(async()=>{for(let y=0;y<6000;y+=900){scrollTo(0,y);await new Promise(r=>setTimeout(r,250))}scrollTo(0,0);await new Promise(r=>setTimeout(r,1500));
+  const vis=(e)=>{const r=e.getBoundingClientRect();return r.width>40&&r.height>30&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden'};
+  return {text:document.body?document.body.innerText.length:0,imgs:[...document.images].filter(i=>i.complete&&i.naturalWidth>80&&vis(i)).length,
+    skel:[...document.querySelectorAll('[class*=skeleton i],[class*=placeholder i],[class*=shimmer i],[class*=loading i]')].filter(vis).length}})()`;
+async function healthCheck(c, u) {
+  const p = await openPage(c, u, 3000);
+  let r;
+  for (let i = 0; i < 3; i++) { // strona może się sama przeładować (np. po zapisaniu zgody) – mierzymy po ustaleniu
+    r = await evalIn(c, p.sessionId, HEALTH_PROBE).catch((e) => ({ err: e.message.slice(0, 60) }));
+    if (!r.err) break;
+    await sleep(4000);
+  }
+  r.url = await evalIn(c, p.sessionId, "location.href").catch(() => "?");
+  if (r.url === u) delete r.url;
+  await p.done();
+  return r;
+}
+async function flashTest(c, u) {
+  const { targetId } = await c.send("Target.createTarget", { url: "about:blank" });
+  const { sessionId: s } = await c.send("Target.attachToTarget", { targetId, flatten: true });
+  await c.send("Page.enable", {}, s);
+  await c.send("Emulation.setDeviceMetricsOverride", { width: 1600, height: 900, deviceScaleFactor: 1, mobile: false }, s);
+  await c.send("Page.addScriptToEvaluateOnNewDocument", { source: FLASH_PROBE }, s);
+  await c.send("Page.navigate", { url: u }, s).catch(() => {});
+  await sleep(9000);
+  const seq = await evalIn(c, s, "window.__adkFlash||[]").catch(() => []);
+  await c.send("Target.closeTarget", { targetId }).catch(() => {});
+  const last = seq[seq.length - 1] ?? 0;
+  return { seq, flash: Math.max(0, ...seq.slice(0, -1).map((x) => x - last)) }; // ile reklam widać wcześniej niż na końcu
+}
+const BROKEN_SITES = ["https://www.fakt.pl/", "https://www.onet.pl/", "https://www.interia.pl/", "https://www.wp.pl/", "https://www.gazeta.pl/", "https://www.o2.pl/",
+  "https://www.money.pl/", "https://www.pudelek.pl/", "https://www.businessinsider.com.pl/", "https://www.rmf24.pl/", "https://www.tvn24.pl/", "https://sport.pl/", "https://www.filmweb.pl/", "https://www.antyweb.pl/", "https://www.benchmark.pl/", "https://www.plejada.pl/", "https://www.medonet.pl/"];
+const FLASH_SITES = ["https://www.onet.pl/", "https://www.interia.pl/", "https://www.wp.pl/", "https://www.o2.pl/", "https://www.gazeta.pl/", "https://www.fakt.pl/", "https://www.youtube.com/", "https://www.youtube.com/results?search_query=laptop"];
 const MEM_SITES = ["https://www.wp.pl/", "https://www.onet.pl/", "https://www.interia.pl/", "https://www.dobreprogramy.pl/ktos-chce-wylaczyc-polski-internet-ujawniamy-kulisy-atakow,7346633505184224a",
   "https://www.w3schools.com/html/html_youtube.asp", "https://www.youtube.com/", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"];
 const PERF_SITES = ["https://www.wp.pl/", "https://www.onet.pl/", "https://www.interia.pl/", "https://www.youtube.com/"];
@@ -394,6 +453,96 @@ else if (mode === "sleep") { // usypianie kart: node ci-test.mjs sleep <ext>
     console.log(JSON.stringify(await evalIn(c, sw, "chrome.storage.local.get('slept')")));
   } finally { c.close(); proc.kill(); }
 }
+else if (mode === "bisect") { // który zestaw reguł psuje stronę: node ci-test.mjs bisect <ext> <url>
+  const u = args[1];
+  const { proc, ws } = await launch(9337); const c = await connect(ws);
+  try {
+    await acceptConsents(c, [u]);
+    console.log("bez wtyczki", JSON.stringify(await healthCheck(c, u)));
+    const id = await loadExt(c, args[0]); await sleep(5000);
+    const sw = await swSession(c, id);
+    const all = await evalIn(c, sw, "chrome.declarativeNetRequest.getEnabledRulesets()");
+    console.log("wtyczka", JSON.stringify(await healthCheck(c, u)));
+    await evalIn(c, sw, `chrome.declarativeNetRequest.updateEnabledRulesets({disableRulesetIds:${JSON.stringify(all)}})`);
+    const dyn = await evalIn(c, sw, "chrome.declarativeNetRequest.getDynamicRules().then(r=>r.map(x=>x.id))");
+    await evalIn(c, sw, `chrome.declarativeNetRequest.updateDynamicRules({removeRuleIds:${JSON.stringify(dyn)}})`);
+    console.log("bez reguł sieci (kosmetyka+scriptlety)", JSON.stringify(await healthCheck(c, u)));
+    for (const r of all) {
+      await evalIn(c, sw, `chrome.declarativeNetRequest.updateEnabledRulesets({enableRulesetIds:["${r}"]})`);
+      console.log("tylko", r, JSON.stringify(await healthCheck(c, u)));
+      await evalIn(c, sw, `chrome.declarativeNetRequest.updateEnabledRulesets({disableRulesetIds:["${r}"]})`);
+    }
+  } finally { c.close(); proc.kill(); }
+}
+else if (mode === "broken") { // strony zepsute przez wtyczkę: node ci-test.mjs broken <ext> [url,…]
+  const sites = args[1] ? args[1].split(",") : BROKEN_SITES;
+  const { proc, ws } = await launch(9336); const c = await connect(ws);
+  const fails = [];
+  try {
+    await acceptConsents(c, sites);
+    const base = {};
+    for (const u of sites) base[u] = await healthCheck(c, u);
+    await loadExt(c, args[0]); await sleep(5000);
+    for (const u of sites) {
+      const r = await healthCheck(c, u), b = base[u];
+      // zepsuta: wyraźnie mniej tekstu niż bez wtyczki i do tego więcej szarych zaślepek / mniej obrazów (fakt.pl 12.2026:
+      // tekst 72%, obrazy 66%, zaślepki +50%) albo strona prawie pusta
+      const bad = !r.err && b.text > 1500 && (r.text < b.text * 0.5 || (r.text < b.text * 0.85 && (r.skel > b.skel * 1.25 + 5 || r.imgs < b.imgs * 0.75)));
+      console.log(bad ? "ZEPSUTA" : "ok     ", u.slice(0, 55), "bez:", JSON.stringify(b), "z wtyczką:", JSON.stringify(r));
+      if (bad) fails.push(u);
+    }
+  } finally { c.close(); proc.kill(); }
+  if (args[2]) fs.writeFileSync(args[2], JSON.stringify(fails));
+  if (fails.length) { console.log("Strony zepsute przez wtyczkę: " + fails.join(" ")); if (!args[2]) process.exit(1); }
+}
+else if (mode === "timing") { // kiedy ukrywanie zaczyna działać: node ci-test.mjs timing <ext> [url,…]
+  const sites = args[1] ? args[1].split(",") : FLASH_SITES.filter((u) => !u.includes("youtube"));
+  const { proc, ws } = await launch(9338); const c = await connect(ws);
+  try {
+    await acceptConsents(c, sites);
+    const id = await loadExt(c, args[0]); await sleep(5000);
+    for (const pass of ["1. wizyta, uśpiony SW", "2. wizyta, uśpiony SW", "3. wizyta, aktywny SW"]) for (const u of sites) {
+      if (!pass.includes("aktywny")) {
+        const { targetInfos } = await c.send("Target.getTargets");
+        for (const t of targetInfos) if (t.type === "service_worker" && t.url.includes(id)) await c.send("Target.closeTarget", { targetId: t.targetId }).catch(() => {});
+        await sleep(400);
+      }
+      const { targetId } = await c.send("Target.createTarget", { url: "about:blank" });
+      const { sessionId: s } = await c.send("Target.attachToTarget", { targetId, flatten: true });
+      const ctx = [];
+      const off = c.on((m) => { if (m.sessionId === s && m.method === "Runtime.executionContextCreated" && m.params.context.auxData?.type === "isolated" && m.params.context.origin?.includes(id)) ctx.push(m.params.context.id); });
+      await c.send("Runtime.enable", {}, s); await c.send("Page.enable", {}, s);
+      await c.send("Page.navigate", { url: u }, s).catch(() => {});
+      await sleep(7000);
+      const main = await evalIn(c, s, "(()=>{const n=performance.getEntriesByType('navigation')[0];const f=performance.getEntriesByName('first-contentful-paint')[0];return {fcp:f?Math.round(f.startTime):null,dcl:n?Math.round(n.domContentLoadedEventStart):null}})()").catch(() => ({}));
+      let iso = {};
+      for (const cid of ctx) {
+        const r = await c.send("Runtime.evaluate", { expression: "({init:self.__ytxInitAt,cache:self.__ytxCacheMs,gen:self.__ytxGenAt})", returnByValue: true, contextId: cid }, s).catch(() => null);
+        if (r && r.result && r.result.value && r.result.value.init !== undefined) { iso = r.result.value; break; }
+      }
+      off();
+      console.log(pass, u.slice(0, 30).padEnd(30), "pierwszy obraz", main.fcp, "| DCL", main.dcl, "| CSS z pamięci", iso.cache ?? "-", "| CSS domeny", iso.init ?? "-", "| CSS ogólny", iso.gen ?? "-");
+      await c.send("Target.closeTarget", { targetId }).catch(() => {});
+    }
+  } finally { c.close(); proc.kill(); }
+}
+else if (mode === "flash") { // miganie reklam na starcie: node ci-test.mjs flash <ext> [url,…]
+  const sites = args[1] ? args[1].split(",") : FLASH_SITES;
+  const { proc, ws } = await launch(9335); const c = await connect(ws);
+  try {
+    await acceptConsents(c, sites);
+    const id = args[0] === "-" ? "" : await loadExt(c, args[0]); if (id) await sleep(5000);
+    for (const cold of id ? [true, false] : [false]) for (const u of sites) {
+      if (cold) { // uśpiony service worker (jak po 30 s bezczynności przeglądarki)
+        const { targetInfos } = await c.send("Target.getTargets");
+        for (const t of targetInfos) if (t.type === "service_worker" && t.url.includes(id)) await c.send("Target.closeTarget", { targetId: t.targetId }).catch(() => {});
+        await sleep(500);
+      }
+      const r = await flashTest(c, u);
+      console.log(cold ? "zimny" : "ciepły", u.slice(0, 50), JSON.stringify(r));
+    }
+  } finally { c.close(); proc.kill(); }
+}
 else if (mode === "mem") { // pamięć i dane stron: node ci-test.mjs mem <ext|-> [url,url…] [out.json]
   const sites = args[1] ? args[1].split(",") : MEM_SITES;
   const { proc, ws } = await launch(9333); const c = await connect(ws);
@@ -411,6 +560,7 @@ else if (mode === "mem") { // pamięć i dane stron: node ci-test.mjs mem <ext|-
         await c.send("HeapProfiler.collectGarbage", {}, s).catch(() => {});
         const m = Object.fromEntries((await c.send("Performance.getMetrics", {}, s)).metrics.map((x) => [x.name, x.value]));
         const fr = await evalIn(c, s, "document.querySelectorAll('iframe').length").catch(() => -1);
+        if (process.env.MEM_TEXT) console.log("tekst:", await evalIn(c, s, "document.body.innerText.length"), "szare zaślepki:", await evalIn(c, s, "document.querySelectorAll('[class*=skeleton],[class*=placeholder]').length"));
         if (process.env.MEM_FRAMES) {
           const { frameTree } = await c.send("Page.getFrameTree", {}, s);
           const walk = (t, d = 0) => { const r = [" ".repeat(d) + (t.frame.url || "").slice(0, 110)]; for (const ch of t.childFrames || []) r.push(...walk(ch, d + 1)); return r; };

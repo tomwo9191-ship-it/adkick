@@ -41,7 +41,7 @@ const SOURCES = {
 const MIN_KB = { easylist: 500, easyprivacy: 500, polish: 100, ubo: 150 };
 // Pliki wtyczki tworzone przez build.mjs
 const OUTPUTS = ["rulesets/index.json",
-  "generic.css", "generic-index.json", "cosmetic-hosts.json", "cosmetic-except.json", "cosmetic-proc.json", "yt-rules.js",
+  "generic.css", "generic-static.css", "yt-static.css", "generic-index.json", "cosmetic-hosts.json", "cosmetic-except.json", "cosmetic-proc.json", "yt-rules.js",
   "lib/extended-css.js", "scriptlets/registry.json"];
 const DIRS = ["scriptlets", "rulesets", "web_accessible_resources"]; // całe katalogi podmieniane w komplecie
 const MAX_RULES = 300000; // limit Chrome dla reguł statycznych z zapasem

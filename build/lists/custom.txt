@@ -18,3 +18,6 @@ tvn24.pl,tvn.pl##ad-placeholder
 onet.pl,businessinsider.com.pl,newsweek.pl,forbes.pl,komputerswiat.pl,auto-swiat.pl,fakt.pl,plejada.pl,noizz.pl,medonet.pl,ofeminin.pl,przegladsportowy.pl##.tp-modal
 onet.pl,businessinsider.com.pl,newsweek.pl,forbes.pl,komputerswiat.pl,auto-swiat.pl,fakt.pl,plejada.pl,noizz.pl,medonet.pl,ofeminin.pl,przegladsportowy.pl##.tp-backdrop
 onet.pl,businessinsider.com.pl,newsweek.pl,forbes.pl,komputerswiat.pl,auto-swiat.pl,fakt.pl,plejada.pl,noizz.pl,medonet.pl,ofeminin.pl,przegladsportowy.pl##body.tp-modal-open:style(overflow: auto !important)
+! --- fakt.pl (12.2026): reguła uBO usuwająca skrypty z "__adblocker" wycina też skrypt strony – treść zostaje na szarych zaślepkach
+! (to samo w uBlock Origin Lite). Wyjątek tylko dla tej reguły.
+fakt.pl#@#+js(rmnt, script, __adblocker, excludes, self.__next)

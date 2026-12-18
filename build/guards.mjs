@@ -37,6 +37,13 @@ export function runGuards(dir) {
   // 3.7.1: odczyt stylów strony co 300 ms (wpfast) / innerText odtwarzaczy co 150 ms (speed) = stałe przeliczanie strony
   check(!/setInterval\(unlock/.test(rd("wpfast.js")), "wpfast.js sprawdza blokadę przewijania w pętli co 300 ms (wersja 3.7.1)");
   check(!/\}, 150\);/.test(speed), "speed.js: pętla odtwarzaczy WP co 150 ms (wersja 3.7.1)");
+  // 3.8.1: reklamy migały przez pierwsze sekundy – ukrywanie musi działać od pierwszej klatki
+  const csAll = (man.content_scripts || []);
+  check(csAll.some((c) => (c.css || []).includes("generic-static.css") && (c.matches || []).includes("<all_urls>")), "manifest: brak statycznego CSS ogólnego (generic-static.css) – reklamy migają na starcie (wersja 3.8.1)");
+  check(csAll.some((c) => (c.css || []).includes("yt-static.css")), "manifest: brak statycznego CSS YouTube (yt-static.css) – reklamy migają na starcie (wersja 3.8.1)");
+  check(!/reason === "installed"\) \{\s*await forgetAll\(\)/.test(rd("background.js")), "background.js czyści pamięć CSS stron przy każdej aktualizacji – reklamy migają po aktualizacji (wersja 3.8.1)");
+  check(!/DOMContentLoaded", startScan/.test(rd("cosmetic.js")), "cosmetic.js zaczyna skanowanie dopiero po DOMContentLoaded – reklamy migają (wersja 3.8.1)");
+  check(/ytd-popup-container/.test(rd("content.js")) && /enforcement-message-view-model/.test(rd("styles.css")), "YouTube: okienko anty-adblock bez natychmiastowego ukrycia (wersja 3.8.1)");
   // 3.8: odchudzanie – usypianie kart (bez nowych uprawnień!), zaślepki osadzonych filmów, AV1 bez sprzętu
   const bg = rd("background.js");
   check(/chrome\.tabs\.discard/.test(bg) && /dirty/.test(bg) && /t\.audible/.test(bg) && /t\.pinned/.test(bg), "background.js: usypianie kart bez zabezpieczeń (aktywna/przypięta/dźwięk/wpisany tekst) (wersja 3.8)");

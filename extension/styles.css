@@ -7,6 +7,9 @@ ytd-merch-shelf-renderer, ytd-engagement-panel-section-list-renderer[target-id="
 #panels ytd-ads-engagement-panel-content-renderer,
 ytd-enforcement-message-view-model, ytd-ad-slot-renderer, ytd-rich-item-renderer:has(> #content > ytd-ad-slot-renderer),
 ytd-reel-video-renderer:has(ytd-ad-slot-renderer), .ytp-ad-player-overlay-layout, .ytp-ad-action-interstitial { display: none !important; }
+/* Okienko anty-adblock razem z ramką i przyciemnieniem – niewidoczne od pierwszej klatki (content.js je usuwa i wznawia film) */
+tp-yt-paper-dialog:has(ytd-enforcement-message-view-model), ytd-popup-container:has(ytd-enforcement-message-view-model),
+body:has(ytd-enforcement-message-view-model) tp-yt-iron-overlay-backdrop { display: none !important; }
 
 /* Mniej pobierania: wyłączone animowane podglądy po najechaniu na miniaturę */
 ytd-moving-thumbnail-renderer, #mouseover-overlay { display: none !important; }

@@ -62,7 +62,7 @@
     if (!ready || stopped || !pend.length) return;
     const toks = pend;
     pend = [];
-    send({ type: "ytx-gen", host, toks }).then((r) => addStyle(r.css));
+    send({ type: "ytx-gen", host, toks }).then((r) => { addStyle(r.css); if (r.n && !self.__ytxGenAt) self.__ytxGenAt = Math.round(performance.now()); });
   };
   const schedule = () => { if (!timer && ready) timer = setTimeout(flush, seenC.size + seenI.size < 3000 ? 15 : 120); };
 
@@ -82,8 +82,10 @@
     mo.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "id"] });
     if (pend.length) schedule();
   };
+  // Skanowanie od samego początku (wcześniej dopiero po wczytaniu całego HTML – na ciężkich portalach 1–3 s,
+  // przez które reklamy z ogólnych list były widoczne). Elementy dodawane w trakcie wczytywania strony są
+  // sprawdzane porcjami w wolnych chwilach, a pierwsze tokeny idą do service workera od razu.
   if (OFF.includes("gen") || HOSTONLY) stopped = true; // diagnostyka: bez ogólnych selektorów
-  else if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startScan, { once: true });
   else startScan();
 
   // Pamięć podręczna CSS tej strony (zapisuje ją service worker): ukrycie reklam od pierwszej klatki,
@@ -98,7 +100,7 @@
   const t0 = performance.now();
   send({ type: "ytx-init", host, hostOnly: HOSTONLY }).then((r) => {
     self.__ytxInitMs = Math.round(performance.now() - t0); self.__ytxInitAt = Math.round(performance.now()); self.__ytxT0 = Math.round(t0); // diagnostyka: czas do wstrzyknięcia CSS
-    if (r.paused) { if (cached) cached.remove(); cached = 1; stopped = true; mo.disconnect(); seenI.clear(); seenC.clear(); queue.length = 0; pend = []; resolve({ paused: true }); return; }
+    if (r.paused) { document.documentElement.setAttribute("data-adk-off", ""); if (cached) cached.remove(); cached = 1; stopped = true; mo.disconnect(); seenI.clear(); seenC.clear(); queue.length = 0; pend = []; resolve({ paused: true }); return; }
     addStyle(r.css);
     ready = true;
     resolve({ paused: false });

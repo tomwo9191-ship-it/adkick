@@ -8,8 +8,9 @@ const dnr = chrome.declarativeNetRequest;
 let dataP = null;
 const getJSON = (f) => fetch(chrome.runtime.getURL(f)).then((r) => (f.endsWith(".css") ? r.text() : r.json())).catch(() => (f.endsWith(".css") ? "" : {}));
 const loadData = () =>
-  (dataP ||= Promise.all(["cosmetic-hosts.json", "generic-index.json", "cosmetic-except.json", "generic.css", "extra.css", "cosmetic-proc.json"].map(getJSON))
-    .then(([hosts, idx, exc, always, extra, proc]) => ({ hosts, idx, exc, always: always + "\n" + extra, proc })));
+  // (ogólny CSS "zawsze" + extra.css są statyczne w manifeście – przeglądarka dołącza je od pierwszej klatki)
+  (dataP ||= Promise.all(["cosmetic-hosts.json", "generic-index.json", "cosmetic-except.json", "cosmetic-proc.json"].map(getJSON))
+    .then(([hosts, idx, exc, proc]) => ({ hosts, idx, exc, proc })));
 
 const suffixes = (host) => {
   const p = String(host || "").toLowerCase().split(".");
@@ -147,6 +148,14 @@ const rememberGen = async (host, sels) => {
     await chrome.storage.local.set({ [k]: css });
   } catch (_) {}
 };
+// Po aktualizacji filtrów: pamięć CSS stron ("c:") ZOSTAJE – dzięki niej reklamy są ukryte od pierwszej klatki
+// (wcześniej czyszczona przy każdej aktualizacji, a te są kilka razy dziennie → po każdej reklamy migały na
+// każdej stronie). Service worker i tak przelicza CSS przy każdej wizycie i nadpisuje pamięć.
+// Czyścimy tylko zapamiętane reguły ogólne ("g:"), bo mogły zniknąć z list.
+const forgetGen = async () => {
+  const { cidx = [] } = await chrome.storage.local.get("cidx");
+  await chrome.storage.local.remove(cidx.map((h) => "g:" + h));
+};
 const forgetAll = async () => {
   const { cidx = [] } = await chrome.storage.local.get("cidx");
   await chrome.storage.local.remove([...cidx.map((h) => "c:" + h), ...cidx.map((h) => "g:" + h), "cidx"]);
@@ -167,7 +176,7 @@ const onInit = async (msg, sender) => {
     const n = r.replace(/:-abp-has\(/g, ":has("); // :-abp-has z samym zwykłym CSS w środku = natywne :has()
     if (EXT_SYNTAX.test(n)) pr.push(r); else native.push(n);
   }
-  const css = (msg.hostOnly ? "" : d.always + "\n") + rule(sel) + (native.length ? "\n" + native.join("\n") : ""); // YouTube: tylko reguły dla domeny
+  const css = rule(sel) + (native.length ? "\n" + native.join("\n") : "");
   const res = { paused: false, css: await inject(sender, css) };
   remember(host, css);
   // Reguły proceduralne (np. "ukryj blok z napisem REKLAMA") – biblioteka AdGuard ExtendedCss, tylko gdy są dla tej domeny
@@ -306,7 +315,7 @@ const setup = async (reason) => {
   try { chrome.action.setBadgeBackgroundColor({ color: "#3a3a3a" }).catch(() => {}); } catch (_) {}
   chrome.alarms.create("ytx-maint", { periodInMinutes: 30, delayInMinutes: 10 });
   if (reason === "installed") {
-    await forgetAll(); // nowe filtry = nowy CSS
+    await forgetGen(); // nowe filtry: pamięć CSS stron zostaje (bez migania reklam po aktualizacji)
     // Właśnie wczytano pliki z dysku (instalacja / przeładowanie) – to jest teraz aktualna wersja
     const stamp = await readFile("build-stamp.json");
     await chrome.storage.local.set({ loadedStamp: stamp ? stamp.version : "", updateReady: false });

@@ -115,6 +115,13 @@
   };
   watchApp();
 
+  // Okienka (anty-adblock, zgoda) trafiają do ytd-popup-container – reagujemy natychmiast, nie co 250 ms
+  const watchPopups = () => {
+    const pc = document.querySelector("ytd-popup-container");
+    if (!pc) return setTimeout(watchPopups, 300);
+    new MutationObserver(() => { enforcement(); consentBump(); }).observe(pc, { childList: true, subtree: true });
+  };
+  watchPopups();
   if (!(localStorage.getItem("ytx_off") || "").includes("tick")) setInterval(() => { tick(); enforcement(); consentBump(); closeMini(); }, 250);
 
   // Pomiar: ile trwa start filmu (konsola F12 → "[YT]")
