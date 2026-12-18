@@ -65,6 +65,46 @@ function speedUp() {
   }, { passive: true, capture: true });
   document.addEventListener("mouseout", () => clearTimeout(timer), { passive: true, capture: true });
 
+  // 2a) Osadzone filmy YouTube (artykuły, fora, blogi): zamiast pełnego odtwarzacza (osobny proces, kilka MB
+  //     skryptów, dziesiątki MB pamięci na KAŻDY film – nawet nieoglądany) lekka zaślepka z miniaturą w tej samej
+  //     ramce (srcdoc), więc układ strony się nie zmienia. Kliknięcie = prawdziwy odtwarzacz, od razu gra.
+  //     Wyłączenie: localStorage.ytx_off = "embeds".
+  if (!(localStorage.getItem("ytx_off") || "").includes("embeds")) {
+    const YT = /^https?:\/\/(?:www\.|m\.)?youtube(?:-nocookie)?\.com\/embed\/([\w-]{11})(?:[?#]|$)/;
+    const esc = (u) => u.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+    const facade = (f) => {
+      if (f.__adkF || f.hasAttribute("srcdoc")) return;
+      const src = f.getAttribute("src") || "";
+      const m = YT.exec(src);
+      if (!m) return;
+      // strona sama wstawia odtwarzacz po Twoim kliknięciu (własna zaślepka) – nie każemy klikać drugi raz
+      if (navigator.userActivation && navigator.userActivation.isActive) return;
+      f.__adkF = 1;
+      const u = new URL(src, location.href);
+      u.searchParams.set("autoplay", "1");
+      const allow = f.getAttribute("allow") || "";
+      if (!/autoplay/.test(allow)) f.setAttribute("allow", (allow ? allow + "; " : "") + "autoplay");
+      f.setAttribute("srcdoc", '<!doctype html><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#000}' +
+        'a{display:block;height:100%;position:relative;background:#000 center/cover no-repeat url(https://i.ytimg.com/vi/' + m[1] + '/hqdefault.jpg);' +
+        'font:600 14px/1.3 system-ui,"Segoe UI",sans-serif;color:#fff;text-decoration:none}' +
+        'b{position:absolute;left:50%;top:50%;width:68px;height:48px;margin:-24px 0 0 -34px;background:#e00;border-radius:12px;opacity:.92}' +
+        'b::after{content:"";position:absolute;left:26px;top:14px;border-style:solid;border-width:10px 0 10px 18px;border-color:transparent transparent transparent #fff}' +
+        'a:hover b{opacity:1;background:#f00}span{position:absolute;left:0;right:0;bottom:0;padding:8px 12px;background:linear-gradient(transparent,rgba(0,0,0,.75))}</style>' +
+        '<a href="' + esc(u.href) + '" title="Odtwórz film"><b></b><span>Odtwórz film – odtwarzacz wczyta się po kliknięciu</span></a>');
+    };
+    const scanF = (root) => {
+      if (root.tagName === "IFRAME") return facade(root);
+      if (root.getElementsByTagName) for (const f of root.getElementsByTagName("iframe")) facade(f);
+    };
+    new MutationObserver((muts) => {
+      for (const m of muts) {
+        if (m.type === "attributes") { if (m.target.tagName === "IFRAME") facade(m.target); continue; }
+        for (const n of m.addedNodes) if (n.nodeType === 1) scanF(n);
+      }
+    }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["src"] });
+    if (document.documentElement) scanF(document.documentElement);
+  }
+
   // 2) Dekodowanie obrazów w tle. Bez mierzenia położenia (getBoundingClientRect wymuszał przeliczanie
   //    układu przy każdym obrazie i pobieranie go z kontekstu wtyczki – podwójne pobieranie i ostrzeżenia w Chrome).
   const lazy = (el) => { if (el.tagName === "IMG" && !el.hasAttribute("decoding")) el.decoding = "async"; };

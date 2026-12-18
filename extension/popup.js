@@ -77,4 +77,13 @@ $("all").onclick = async () => {
   show(await send({ type: "ytx-off", host, on }));
   changed();
 };
+// Usypianie kart: ustawienie i licznik z dziś
+(async () => {
+  const r = await send({ type: "ytx-sleep-get" });
+  if (!r) return;
+  $("sleep").value = String(r.sleepMin);
+  const today = new Date().toISOString().slice(0, 10);
+  if (r.slept && r.slept.d === today && r.slept.n) $("sleepHint").textContent = "Dziś uśpione karty: " + r.slept.n + " (wczytają się po kliknięciu)";
+})();
+$("sleep").onchange = () => send({ type: "ytx-sleep-set", min: +$("sleep").value });
 $("reload").onclick = () => { chrome.tabs.reload(tab.id); window.close(); };

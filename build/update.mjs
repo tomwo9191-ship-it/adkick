@@ -119,6 +119,9 @@ const headerOf = (t) => (t.match(/^! (Version|Last modified): (.+)$/m) || [])[2]
 // oraz źródła scriptletów uBlock Origin (najnowsze wydanie) -> vendor/ubo-resources.
 // Każdy błąd = zostaje poprzednia kopia w repozytorium. Zwraca true, gdy coś się zmieniło.
 const UBOL_IDS = ["ublock-filters", "easylist", "easyprivacy", "pgl", "ublock-badware", "urlhaus-full", "pol-0"];
+// dodatkowe (gdy są w wydaniu): mniej ciężkich skryptów na stronach – widżety społecznościowe, czaty, okna zgód,
+// prośby o powiadomienia, widżety AI
+const UBOL_EXTRA = ["annoyances-cookies", "annoyances-social", "annoyances-widgets", "annoyances-notifications", "annoyances-ai"];
 const gh = async (p) => {
   const h = { "User-Agent": "adkick-updater", Accept: "application/vnd.github+json" };
   if (process.env.GITHUB_TOKEN) h.Authorization = "Bearer " + process.env.GITHUB_TOKEN;
@@ -151,6 +154,14 @@ async function refreshUbol() {
     const f = path.join(x, "rulesets", "main", id + ".json");
     const rules = JSON.parse(fs.readFileSync(f, "utf8"));
     if (!Array.isArray(rules) || rules.length < (MIN[id] || 1)) throw new Error("uBOL: podejrzany zestaw " + id + " (" + rules.length + ")");
+    fs.copyFileSync(f, path.join(out, "main", id + ".json"));
+    const rx = path.join(x, "rulesets", "regex", id + ".json");
+    if (fs.existsSync(rx)) { JSON.parse(fs.readFileSync(rx, "utf8")); fs.copyFileSync(rx, path.join(out, "regex", id + ".json")); }
+  }
+  for (const id of UBOL_EXTRA) {
+    const f = path.join(x, "rulesets", "main", id + ".json");
+    if (!fs.existsSync(f)) continue;
+    JSON.parse(fs.readFileSync(f, "utf8"));
     fs.copyFileSync(f, path.join(out, "main", id + ".json"));
     const rx = path.join(x, "rulesets", "regex", id + ".json");
     if (fs.existsSync(rx)) { JSON.parse(fs.readFileSync(rx, "utf8")); fs.copyFileSync(rx, path.join(out, "regex", id + ".json")); }

@@ -349,6 +349,8 @@ async function perf(ext, sitesArg, outFile) {
   console.log("Płynność: OK");
   return true;
 }
+const MEM_SITES = ["https://www.wp.pl/", "https://www.onet.pl/", "https://www.interia.pl/", "https://www.dobreprogramy.pl/ktos-chce-wylaczyc-polski-internet-ujawniamy-kulisy-atakow,7346633505184224a",
+  "https://www.w3schools.com/html/html_youtube.asp", "https://www.youtube.com/", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"];
 const PERF_SITES = ["https://www.wp.pl/", "https://www.onet.pl/", "https://www.interia.pl/", "https://www.youtube.com/"];
 
 const [mode, ...args] = process.argv.slice(2);
@@ -371,6 +373,57 @@ else if (mode === "ov") { // podgląd okien zasłaniających stronę: node ci-te
       if (o && process.env.OV_PATH) console.log(await evalIn(c, p.sessionId, `(()=>{const W=innerWidth,H=innerHeight;for(const e of document.querySelectorAll('body *')){const cs=getComputedStyle(e);if(cs.position!=='fixed'||cs.display==='none'||cs.visibility==='hidden')continue;const r=e.getBoundingClientRect();if(r.width<W*0.4||r.height<H*0.25)continue;let ch=[],x=e;for(let k=0;k<6&&x;k++){ch.push(x.tagName+(x.id?'#'+x.id:'')+'.'+String(x.className).slice(0,40));x=x.parentElement}return ch.join(' < ')+' | iframes:'+[...e.querySelectorAll('iframe')].map(f=>f.src.slice(0,60)).join(',')}})()`));
     }
     console.log("health", await evalIn(c, p.sessionId, "localStorage.ytx_health||''").catch(() => ""));
+  } finally { c.close(); proc.kill(); }
+}
+else if (mode === "sleep") { // usypianie kart: node ci-test.mjs sleep <ext>
+  const { proc, ws } = await launch(9334); const c = await connect(ws);
+  try {
+    const id = await loadExt(c, args[0]); await sleep(3000);
+    const sw = await swSession(c, id);
+    await evalIn(c, sw, "chrome.storage.local.set({sleepMin: 1})");
+    const a = await openPage(c, "https://example.com/", 500);
+    const b = await openPage(c, "https://www.wikipedia.org/", 500);
+    // karta z wpisanym tekstem – ma NIE zasnąć
+    const d = await openPage(c, "https://www.google.com/search?q=test", 1500);
+    await evalIn(c, d.sessionId, "(()=>{const t=document.querySelector('textarea,input[type=text],input:not([type])');if(!t)return 'brak pola';t.focus();return 'ok'})()");
+    await c.send("Input.insertText", { text: "abc" }, d.sessionId).catch(() => {});
+    await sleep(1000);
+    await openPage(c, "https://example.org/", 500); // ostatnia otwarta = aktywna
+    console.log("czekam 70 s…"); await sleep(70000);
+    console.log(JSON.stringify(await evalIn(c, sw, "(async()=>{await sleepTabs();const t=await chrome.tabs.query({});return t.map(x=>({u:(x.url||'?').slice(0,40),la:Math.round((Date.now()-x.lastAccessed)/1000),active:x.active,discarded:x.discarded}))})()")));
+    console.log(JSON.stringify(await evalIn(c, sw, "chrome.storage.local.get('slept')")));
+  } finally { c.close(); proc.kill(); }
+}
+else if (mode === "mem") { // pamięć i dane stron: node ci-test.mjs mem <ext|-> [url,url…] [out.json]
+  const sites = args[1] ? args[1].split(",") : MEM_SITES;
+  const { proc, ws } = await launch(9333); const c = await connect(ws);
+  const out = {};
+  try {
+    if (args[0] && args[0] !== "-") { await loadExt(c, args[0]); await sleep(5000); }
+    await c.send("Network.setCookie", { name: "SOCS", value: "CAI", domain: ".youtube.com", path: "/", secure: true }).catch(() => {});
+    for (const u of sites) {
+      try {
+        const p = await openPage(c, u, 4000);
+        const s = p.sessionId;
+        await c.send("Performance.enable", {}, s);
+        for (let i = 0; i < 12; i++) { await c.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: 800, y: 450, deltaX: 0, deltaY: 500 }, s).catch(() => {}); await sleep(400); }
+        await sleep(4000);
+        await c.send("HeapProfiler.collectGarbage", {}, s).catch(() => {});
+        const m = Object.fromEntries((await c.send("Performance.getMetrics", {}, s)).metrics.map((x) => [x.name, x.value]));
+        const fr = await evalIn(c, s, "document.querySelectorAll('iframe').length").catch(() => -1);
+        if (process.env.MEM_FRAMES) {
+          const { frameTree } = await c.send("Page.getFrameTree", {}, s);
+          const walk = (t, d = 0) => { const r = [" ".repeat(d) + (t.frame.url || "").slice(0, 110)]; for (const ch of t.childFrames || []) r.push(...walk(ch, d + 1)); return r; };
+          console.log(walk(frameTree).join("\n"));
+          const reqs = {};
+          console.log("iframes DOM:", await evalIn(c, s, "[...document.querySelectorAll('iframe')].map(f=>(f.id||'')+' '+(f.src||'(bez src)').slice(0,80)+' '+f.offsetWidth+'x'+f.offsetHeight).join('\\n')"));
+        }
+        out[u] = { heapMB: +(m.JSHeapUsedSize / 1048576).toFixed(1), nodes: m.Nodes, docs: m.Documents, frames: m.Frames, iframes: fr, req: p.st.req, blocked: p.st.blocked, MB: +(p.st.bytes / 1048576).toFixed(1) };
+        console.log(u.slice(0, 60), JSON.stringify(out[u]));
+        await p.done();
+      } catch (e) { console.log(u, "błąd", e.message); }
+    }
+    if (args[2]) fs.writeFileSync(args[2], JSON.stringify(out, null, 1));
   } finally { c.close(); proc.kill(); }
 }
 else if (mode === "perf") { if (!(await perf(...args))) process.exit(1); }

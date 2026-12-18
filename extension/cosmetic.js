@@ -12,6 +12,16 @@
     new Promise((r) => {
       try { chrome.runtime.sendMessage(msg, (x) => { void chrome.runtime.lastError; r(x || {}); }); } catch (_) { r({}); }
     });
+  // Wpisany, niewysłany tekst (formularz, komentarz, wiadomość): karta nie zostanie uśpiona przez wtyczkę
+  if (window.top === window) {
+    let dirty = false;
+    const FIELD = "textarea,[contenteditable=''],[contenteditable=true],[contenteditable=plaintext-only],input:not([type]),input[type=text],input[type=email],input[type=tel],input[type=url],input[type=number],input[type=password]";
+    addEventListener("input", (e) => {
+      if (dirty || !e.isTrusted || !e.target || !e.target.closest || !e.target.closest(FIELD)) return;
+      dirty = true; send({ type: "ytx-dirty", on: true });
+    }, true);
+    addEventListener("submit", () => { if (dirty) { dirty = false; send({ type: "ytx-dirty", on: false }); } }, true);
+  }
   const addStyle = (css) => {
     if (!css) return;
     const st = document.createElement("style");

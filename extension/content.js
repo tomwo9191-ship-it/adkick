@@ -85,6 +85,16 @@
     if (resume && v && v.paused) v.play().catch(() => {});
     bump("consent");
   };
+  // Podgląd filmu po najechaniu na miniaturę (strona główna, wyniki): to drugi, pełny odtwarzacz, który pobiera
+  // i dekoduje film za każdym razem, gdy kursor przejeżdża nad miniaturą. Zatrzymujemy go od razu (mniej danych,
+  // pamięci i procesora). Wyłączenie: localStorage.ytx_off = "preview".
+  if (!(localStorage.getItem("ytx_off") || "").includes("preview")) {
+    document.addEventListener("loadstart", (e) => {
+      const v = e.target;
+      if (v.tagName !== "VIDEO" || !v.closest("ytd-video-preview, #inline-preview-player, #video-preview")) return;
+      try { v.pause(); v.removeAttribute("src"); v.load(); } catch (_) {}
+    }, true);
+  }
   // Bez miniodtwarzacza: wyjście z filmu (wstecz, logo, inny link) zamyka film zamiast zmniejszać go do okienka
   const closeMini = () => {
     const app = document.querySelector("ytd-app");

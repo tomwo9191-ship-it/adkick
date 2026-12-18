@@ -280,6 +280,31 @@
     }, 250);
   }
 
+  // 6) Kodek: AV1 bez sprzętowego dekodowania (starsze laptopy/karty) liczy procesor – duże zużycie CPU,
+  //    baterii i przycinanie. Gdy przeglądarka zgłasza AV1 jako nieoszczędny (brak dekodera sprzętowego),
+  //    YouTube dostaje VP9/H.264, które dekoduje karta graficzna. Wynik sprawdzenia zapamiętany w
+  //    localStorage.ytx_av1 ("hw"/"sw"). Wyłączenie: ytx_off=codec.
+  if (!off("codec")) {
+    let av1 = localStorage.getItem("ytx_av1");
+    const deny = (t) => av1 === "sw" && /av01/i.test(String(t || ""));
+    const MC = navigator.mediaCapabilities;
+    const origDI = MC && MC.decodingInfo && MC.decodingInfo.bind(MC);
+    try {
+      for (const MS of [window.MediaSource, window.ManagedMediaSource]) {
+        if (!MS || !MS.isTypeSupported) continue;
+        const o = MS.isTypeSupported;
+        MS.isTypeSupported = new Proxy(o, { apply: (t, th, a) => (deny(a[0]) ? false : Reflect.apply(t, th, a)) });
+      }
+      const cpt = HTMLMediaElement.prototype.canPlayType;
+      HTMLMediaElement.prototype.canPlayType = new Proxy(cpt, { apply: (t, th, a) => (deny(a[0]) ? "" : Reflect.apply(t, th, a)) });
+      if (origDI) MC.decodingInfo = new Proxy(MC.decodingInfo, { apply: (t, th, a) =>
+        (deny(a[0]?.video?.contentType) ? Promise.resolve({ supported: false, smooth: false, powerEfficient: false }) : Reflect.apply(t, th, a)) });
+    } catch (_) {}
+    if (origDI) origDI({ type: "media-source", video: { contentType: 'video/mp4; codecs="av01.0.08M.08"', width: 1920, height: 1080, bitrate: 4e6, framerate: 30 } })
+      .then((r) => { const v = r.supported && r.powerEfficient ? "hw" : "sw"; if (v !== av1) { av1 = v; try { localStorage.setItem("ytx_av1", v); } catch (_) {} } })
+      .catch(() => {});
+  }
+
   // Diagnostyka czasu startu (performance.getEntriesByType("mark"))
   for (const ev of ["loadstart", "loadedmetadata", "canplay", "playing", "waiting"]) {
     document.addEventListener(ev, (e) => { if (e.target.tagName === "VIDEO") performance.mark("yt-" + ev); }, true);

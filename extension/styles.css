@@ -10,6 +10,8 @@ ytd-reel-video-renderer:has(ytd-ad-slot-renderer), .ytp-ad-player-overlay-layout
 
 /* Mniej pobierania: wyłączone animowane podglądy po najechaniu na miniaturę */
 ytd-moving-thumbnail-renderer, #mouseover-overlay { display: none !important; }
+/* …i bez odtwarzania podglądu filmu po najechaniu (content.js zatrzymuje jego pobieranie) */
+html:not(.ytx-nocss) ytd-video-preview, html:not(.ytx-nocss) #video-preview { display: none !important; }
 
 /* Lżejsza strona: bez trybu ambient (ciągłe renderowanie tła z wideo) */
 html:not(.ytx-nocss) #cinematics, html:not(.ytx-nocss) #cinematics-container { display: none !important; }

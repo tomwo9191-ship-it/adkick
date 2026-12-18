@@ -214,6 +214,11 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
     case "ytx-init": return reply(onInit(msg, sender));
     case "ytx-gen": return reply(onGeneric(msg, sender));
     case "ytx-status": return reply(status(msg.host));
+    case "ytx-dirty": // karta z wpisanym tekstem – nie usypiać
+      if (sender.tab) return reply((msg.on ? sessionStore.set({ [dirtyKey(sender.tab.id)]: 1 }) : sessionStore.remove(dirtyKey(sender.tab.id))).then(() => ({ ok: true })));
+      return;
+    case "ytx-sleep-get": return reply(chrome.storage.local.get({ sleepMin: SLEEP_DEF, slept: {} }));
+    case "ytx-sleep-set": return reply(chrome.storage.local.set({ sleepMin: +msg.min || 0 }).then(() => ({ ok: true })));
     case "ytx-pause":
       return reply((async () => {
         const s = await loadState();
@@ -242,6 +247,37 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
     }
   }
 });
+
+// ---------- Usypianie nieużywanych kart (mniej pamięci i procesora) ----------
+// Karta nieoglądana dłużej niż ustawiony czas (domyślnie 30 min) jest zwalniana z pamięci (tabs.discard –
+// to samo, co robi "Oszczędzanie pamięci" Chrome, tylko pewniej i wcześniej). Zostaje na pasku kart,
+// a po kliknięciu wczytuje się od nowa. Nigdy nie usypiamy: karty aktywnej, przypiętej, grającej dźwięk,
+// z wpisanym, niewysłanym tekstem (zgłasza to cosmetic.js) ani stron spoza http/https.
+const SLEEP_DEF = 30;
+const dirtyKey = (id) => "dirty:" + id;
+const sessionStore = chrome.storage.session || chrome.storage.local;
+const sleepTabs = async () => {
+  const { sleepMin = SLEEP_DEF } = await chrome.storage.local.get("sleepMin");
+  if (!sleepMin || !chrome.tabs.discard) return;
+  const now = Date.now();
+  const tabs = await chrome.tabs.query({ active: false, discarded: false }).catch(() => []);
+  const dirty = await sessionStore.get(tabs.map((t) => dirtyKey(t.id))).catch(() => ({}));
+  let n = 0;
+  for (const t of tabs) {
+    if (t.pinned || t.audible || t.autoDiscardable === false || t.status !== "complete" || dirty[dirtyKey(t.id)]) continue;
+    if (!/^https?:/.test(t.url || "") || !t.lastAccessed || now - t.lastAccessed < sleepMin * 60000) continue;
+    try { await chrome.tabs.discard(t.id); n++; } catch (_) {}
+  }
+  if (n) {
+    const d = new Date().toISOString().slice(0, 10);
+    const { slept = {} } = await chrome.storage.local.get("slept");
+    await chrome.storage.local.set({ slept: { d, n: (slept.d === d ? slept.n || 0 : 0) + n } });
+  }
+};
+chrome.tabs.onRemoved.addListener((id) => { sessionStore.remove(dirtyKey(id)).catch(() => {}); });
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === "ytx-sleep") sleepTabs().catch(() => {}); });
+const sleepAlarm = () => chrome.alarms.get("ytx-sleep").then((a) => { if (!a) chrome.alarms.create("ytx-sleep", { periodInMinutes: 5, delayInMinutes: 5 }); }).catch(() => {});
+sleepAlarm();
 
 // ---------- Samonaprawa i samoaktualizacja ----------
 // Aktualizator (Harmonogram zadań) podmienia pliki tylko przy zamkniętej przeglądarce – Chrome wczytuje je przy

@@ -37,6 +37,12 @@ export function runGuards(dir) {
   // 3.7.1: odczyt stylów strony co 300 ms (wpfast) / innerText odtwarzaczy co 150 ms (speed) = stałe przeliczanie strony
   check(!/setInterval\(unlock/.test(rd("wpfast.js")), "wpfast.js sprawdza blokadę przewijania w pętli co 300 ms (wersja 3.7.1)");
   check(!/\}, 150\);/.test(speed), "speed.js: pętla odtwarzaczy WP co 150 ms (wersja 3.7.1)");
+  // 3.8: odchudzanie – usypianie kart (bez nowych uprawnień!), zaślepki osadzonych filmów, AV1 bez sprzętu
+  const bg = rd("background.js");
+  check(/chrome\.tabs\.discard/.test(bg) && /dirty/.test(bg) && /t\.audible/.test(bg) && /t\.pinned/.test(bg), "background.js: usypianie kart bez zabezpieczeń (aktywna/przypięta/dźwięk/wpisany tekst) (wersja 3.8)");
+  check(!(man.permissions || []).includes("tabs"), "manifest: uprawnienie 'tabs' – Chrome wyłączy wtyczkę do ponownej zgody (wersja 3.8)");
+  check(/srcdoc/.test(speed) && /userActivation/.test(speed), "speed.js bez zaślepek osadzonych filmów YouTube (wersja 3.8)");
+  check(/ytx_av1/.test(rd("inject.js")) && /powerEfficient/.test(rd("inject.js")), "inject.js bez wyboru kodeka bez AV1 na słabym sprzęcie (wersja 3.8)");
   // 3.7.1: listy okien zgód (uBO "Cookie notices" + polskie RODO) muszą być w budowie – ich reguła dla WP klika "Ustawienia zaawansowane"
   const iso = rd("scriptlets/isolated.js");
   if (iso) check(/holding\.wp\.pl/.test(iso), "brak reguł list okien zgód (uBO annoyances-cookies) w scriptletach (wersja 3.7.1)");

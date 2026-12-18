@@ -26,8 +26,11 @@ const UBOL = path.resolve(process.env.UBOL_DIR || "vendor/ubol");
 const UBOL_IDS = ["ublock-filters", "easylist", "easyprivacy", "pgl", "ublock-badware", "urlhaus-full", "pol-0"];
 const useUbol = !ONLY_COSMETIC && UBOL_IDS.every((id) => fs.existsSync(path.join(UBOL, "main", id + ".json")));
 const regexIndex = [];
+// dodatkowe zestawy uBOL (gdy są): widżety społecznościowe, czaty, okna zgód, powiadomienia, widżety AI
+const UBOL_EXTRA = ["annoyances-cookies", "annoyances-social", "annoyances-widgets", "annoyances-notifications", "annoyances-ai"]
+  .filter((id) => fs.existsSync(path.join(UBOL, "main", id + ".json")));
 if (useUbol) {
-  for (const id of UBOL_IDS) {
+  for (const id of [...UBOL_IDS, ...UBOL_EXTRA]) {
     const rules = JSON.parse(fs.readFileSync(path.join(UBOL, "main", id + ".json"), "utf8"));
     // reguły z wyrażeniami regularnymi osobno: Chrome odrzuca CAŁĄ wtyczkę, gdy jedna statyczna reguła ma regex,
     // którego nie obsługuje – background.js dodaje je dynamicznie po sprawdzeniu (isRegexSupported), jak uBOL
