@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import * as acorn from "acorn";
+import * as OVERRIDES from "./scriptlet-overrides.mjs";
 
 const lit = (n) => {
   if (!n) return undefined;
@@ -49,6 +50,8 @@ export function loadUboScriptlets(dir) {
       }
     }
   }
+  // własne wersje wybranych funkcji (powody w scriptlet-overrides.mjs)
+  for (const [n, src] of Object.entries(OVERRIDES)) if (funcs.has(n)) funcs.set(n, src);
   const byToken = new Map(regs.filter((r) => typeof r.name === "string").map((r) => [r.name, r]));
   const byFn = new Map(regs.map((r) => [r.fnName, r]));
   const out = new Map();

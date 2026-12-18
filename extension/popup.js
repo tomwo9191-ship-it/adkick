@@ -26,7 +26,7 @@ const health = (s) => {
 };
 // YouTube: ile reklam usunięto u źródła, a ile mimo to dotarło do odtwarzacza (wtedy filtry mogą być nieaktualne)
 const ytHealth = async () => {
-  if (!/(^|\.)youtube\.com$/.test(host)) return;
+  if (!/(^|\.)youtube\.com$/.test(host)) return siteHealth();
   try {
     const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => localStorage.getItem("ytx_health") });
     const h = JSON.parse(r.result || "{}");
@@ -34,8 +34,19 @@ const ytHealth = async () => {
     const v = h.d === today ? h : { strip: 0, ads: 0, skip: 0 };
     const el = $("hYt");
     el.hidden = false;
-    el.textContent = "YouTube dziś: usunięte reklamy " + (v.strip || 0) + " · przewinięte " + (v.ads || 0) + (v.enf ? " · okienka anty-adblock " + v.enf : "");
+    el.textContent = "YouTube dziś: usunięte reklamy " + (v.strip || 0) + " · przewinięte " + (v.ads || 0) + (v.enf ? " · okienka anty-adblock " + v.enf : "") + (v.heal ? " · naprawione zatrzymania filmu " + v.heal : "");
     if ((v.ads || 0) > 3 && (v.ads || 0) > (v.strip || 0)) el.classList.add("warn");
+  } catch (_) {}
+};
+// Inne strony: czy wtyczka sama coś tu wyłączyła, bo spowalniało stronę (strażnik wydajności w speed.js)
+const siteHealth = async () => {
+  try {
+    const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => localStorage.getItem("ytx_auto") });
+    const a = JSON.parse(r.result || "{}");
+    if (!a.labels || Date.now() - a.labels > 7 * 864e5) return;
+    const el = $("hYt");
+    el.hidden = false;
+    el.textContent = "Ta strona: wyłączone dodatkowe szukanie reklam po etykiecie (spowalniało przewijanie) – na 7 dni";
   } catch (_) {}
 };
 const changed = () => { $("note").style.display = "block"; };

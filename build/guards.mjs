@@ -1,0 +1,57 @@
+// Strażnicy regresji: każdy naprawiony kiedyś problem ma tu kontrolę, która nie pozwoli opublikować
+// wersji, w której wrócił. Uruchamiane w bramce CI (ci-test.mjs gate) na zbudowanej wtyczce.
+//   node guards.mjs <katalog_wtyczki>
+import fs from "node:fs";
+import path from "node:path";
+
+export function runGuards(dir) {
+  const rd = (f) => { try { return fs.readFileSync(path.join(dir, f), "utf8"); } catch (_) { return ""; } };
+  const man = JSON.parse(rd("manifest.json") || "{}");
+  const fails = [];
+  const check = (ok, msg) => { if (!ok) fails.push(msg); };
+
+  // 2.7: tysiące wzorców domen w content_scripts.matches → proces Chrome rósł do kilku GB i padał przy wczytaniu wtyczki
+  for (const cs of man.content_scripts || []) {
+    check((cs.matches || []).length <= 30, `content_scripts.matches ma ${(cs.matches || []).length} wzorców (awaria Chrome OOM, wersja 2.7) – użyj <all_urls> + include_globs`);
+    check((cs.include_globs || []).length <= 3000, "content_scripts.include_globs > 3000");
+  }
+  // 3.2: niepoprawna statyczna reguła regex = wtyczka w ogóle się nie wczytuje; regex tylko dynamicznie
+  for (const r of man.declarative_net_request?.rule_resources || []) {
+    const t = rd(r.path);
+    check(!/"regexFilter"/.test(t), `statyczny zestaw ${r.id} zawiera regexFilter (wtyczka może się nie wczytać) – regex tylko dynamicznie`);
+  }
+  // 2.8: ExtendedCss v2 wymaga {styleSheet}, nie {cssText} – reguły proceduralne po cichu nie działały
+  check(!/new ExtendedCss\(\{\s*cssText/.test(rd("background.js")), "ExtendedCss z {cssText} (reguły proceduralne nie działają, wersja 2.8)");
+  // 3.7: wstępne renderowanie (prerender) przy najechaniu kursorem → zacięcia przewijania na kilka sekund
+  const speed = rd("speed.js");
+  check(!/prerender\s*:\s*\[/.test(speed), "speed.js włącza prerender w Speculation Rules (zacięcia przy przewijaniu, wersja 3.7)");
+  // 3.7: przegląd całej strony po każdej zmianie DOM → zacięcia na długich/zmiennych stronach
+  check(!/setTimeout\(\(\)\s*=>\s*\{\s*t\s*=\s*0;\s*sweep\(\)/.test(speed), "speed.js: pełny przegląd strony po każdej zmianie (zacięcia, wersja 3.7)");
+  check(/guard\("labels"\)/.test(speed), "speed.js bez strażnika wydajności (samowyłączanie przy zacięciach)");
+  // 3.7: owinięty Node.prototype.appendChild → błędy strony YouTube przypisywane wtyczce (chrome://extensions → Błędy)
+  const main = rd("scriptlets/main.js");
+  if (/function trustedPreventDomBypass\(/.test(main)) {
+    const fn = main.slice(main.indexOf("function trustedPreventDomBypass("), main.indexOf("function trustedPreventDomBypass(") + 4000);
+    check(/adkick\.domBypass/.test(fn) && !/proxyApplyFn\(methodPath/.test(fn), "trusted-prevent-dom-bypass owija metodę DOM (błąd 'Blocked script execution' przypisany wtyczce, wersja 3.7)");
+  }
+  // 3.7: zapamiętany zapasowy wariant zapytania YouTube musi wygasać (wariant 1 na stałe = przewijanie filmu 4–13 s)
+  const inj = rd("inject.js");
+  check(/864e5/.test(inj) && /VKEY/.test(inj), "inject.js: wariant zapytania YouTube zapamiętywany bez wygasania (wersja 3.7)");
+  // 3.7: samonaprawa zatrzymania filmu po przewinięciu
+  check(/seekfix/.test(inj) && /playVideo\(\)/.test(inj), "inject.js bez samonaprawy pauzy po przewinięciu filmu (wersja 3.7)");
+  // 3.4/3.6: WP – reklamy w siatce i blokady
+  const wp = rd("wp.css");
+  check(/\.wp-native-regular-teaser/.test(wp), "wp.css bez ukrywania reklam natywnych WP (wersja 3.6.1)");
+  check(/\.exit-popup/.test(wp), "wp.css bez ukrywania okna 'Zanim wyjdziesz' (wersja 3.6)");
+  check(/scrollLockTimeout/.test(rd("wpadv.js")), "wpadv.js bez neutralizacji blokady przewijania WP (wersja 3.5)");
+  // 3.4: YouTube bez miniodtwarzacza
+  check(/miniplayer-is-active/.test(rd("content.js")), "content.js bez zamykania miniodtwarzacza YouTube (wersja 3.4)");
+  check(/ytd-consent-bump-v2-lightbox/.test(rd("content.js")), "content.js bez obsługi okna zgody YouTube, które co 100 ms pauzuje film (wersja 3.7)");
+  return fails;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname.replace(/^\/(\w:)/, "$1"))) {
+  const f = runGuards(process.argv[2] || "../extension");
+  if (f.length) { console.log("Strażnicy regresji NIEUDANI:\n - " + f.join("\n - ")); process.exit(1); }
+  console.log("Strażnicy regresji: OK");
+}

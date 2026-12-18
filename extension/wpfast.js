@@ -50,8 +50,15 @@
     set(document.body, { overflow: "visible", position: "static", height: "auto", "max-height": "none", top: "auto" });
   };
   // natychmiast, gdy użytkownik próbuje przewinąć, oraz co chwilę przez pierwsze 40 s
+  // (przy kółku myszy: najwyżej raz na klatkę i nie częściej niż co 250 ms – każdy odczyt stylów przy każdym
+  //  "ząbku" kółka wymuszał przeliczanie strony w trakcie przewijania)
   const EV = ["wheel", "keydown", "touchstart"];
-  for (const t of EV) addEventListener(t, unlock, { capture: true, passive: true });
+  let raf = 0, last = 0;
+  const soon = () => {
+    if (raf || performance.now() - last < 250) return;
+    raf = requestAnimationFrame(() => { raf = 0; last = performance.now(); unlock(); });
+  };
+  for (const t of EV) addEventListener(t, soon, { capture: true, passive: true });
   const iv = setInterval(unlock, 300);
-  setTimeout(() => { clearInterval(iv); for (const t of EV) removeEventListener(t, unlock, { capture: true }); }, 40000);
+  setTimeout(() => { clearInterval(iv); for (const t of EV) removeEventListener(t, soon, { capture: true }); }, 40000);
 })();

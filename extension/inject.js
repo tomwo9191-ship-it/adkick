@@ -137,7 +137,15 @@
   //    (sygnał w strumieniu) albo film nie dostaje danych – wczytaj go ponownie już z tym parametrem.
   //    Działający wariant jest zapamiętywany (localStorage.ytx_variant). Wyłączenie: ytx_off=screen.
   const VARIANTS = [{ params: "oAEBogYBLg" }, { params: "eAFgAQ" }, { clientScreen: "CHANNEL" }];
-  let variant = off("screen") ? -1 : Math.min(VARIANTS.length - 1, Math.max(0, +localStorage.getItem("ytx_variant") || 0));
+  // Zapamiętany zapasowy wariant ważny 24 h – potem znów najlepszy (0). Wcześniej raz przełączony wariant zostawał
+  // na zawsze, a z wariantem 1 przewijanie filmu trwało 4–13 s (zamiast ~2 s).
+  const VKEY = "ytx_variant";
+  const saveVariant = () => { try { if (variant > 0) localStorage.setItem(VKEY, variant + "|" + Date.now()); else localStorage.removeItem(VKEY); } catch (_) {} };
+  let variant = -1;
+  if (!off("screen")) {
+    const [v, at] = (localStorage.getItem(VKEY) || "").split("|");
+    variant = at && Date.now() - +at < 864e5 ? Math.min(VARIANTS.length - 1, Math.max(0, +v || 0)) : 0;
+  }
   const premium = () => {
     try { return /YOUTUBE_PREMIUM_LOGO/.test(document.getElementById("masthead")?.getAttribute("logo-type") || "") || document.querySelector("ytd-topbar-logo-renderer #logo-icon")?.getAttribute?.("logo-type") === "YOUTUBE_PREMIUM_LOGO"; } catch (_) { return false; }
   };
@@ -174,7 +182,7 @@
   document.addEventListener("playing", (e) => {
     if (!reloaded || e.target.tagName !== "VIDEO") return;
     reloaded = false;
-    try { localStorage.setItem("ytx_variant", String(variant)); } catch (_) {}
+    saveVariant();
   }, true);
   // Sygnał "czekaj" od serwera wideo (krótka wiadomość 104/105 bajtów – ten sam znacznik co w uBO)
   const origPush = Array.prototype.push;
@@ -206,6 +214,71 @@
     if (!stuckSince) { stuckSince = performance.now(); return; }
     if (performance.now() - stuckSince >= 1200) { stuckSince = 0; reload("wd"); }
   }, 200);
+
+  // 5) Samonaprawa po przewinięciu filmu (klik w pasek postępu, strzałki, rozdziały).
+  //    YouTube przy przewijaniu sam robi pauza → przewinięcie → odtwarzanie. Gdy film grał, a po przewinięciu
+  //    zostaje zatrzymany, choć go nie zatrzymałeś – wznawiamy. Gdy dane nie przychodzą: po 5 s ponawiamy
+  //    przewinięcie, po 10 s wczytujemy film ponownie w tym samym miejscu. Wyłączenie: ytx_off=seekfix.
+  if (!off("seekfix")) {
+    let intentAt = -1e9, playingAt = -1e9, seekAt = 0, wasPlaying = false, step = 0, selfSeek = false, down = false;
+    const now = () => performance.now();
+    const intent = () => { intentAt = now(); };
+    // Twoje zatrzymanie: spacja / K / klawisze multimedialne / klik w obraz filmu albo przycisk odtwarzania
+    addEventListener("keydown", (e) => {
+      if (e.code === "Space" || e.key === "k" || e.key === "K" || /^Media(PlayPause|Pause|Stop)$/.test(e.key)) intent();
+    }, true);
+    addEventListener("pointerdown", (e) => {
+      down = true;
+      const t = e.target;
+      if (t && t.closest && t.closest(".ytp-play-button,.html5-video-container,.ytp-large-play-button,.ytp-cued-thumbnail-overlay,.ytp-miniplayer-play-button")) intent();
+    }, true);
+    addEventListener("pointerup", () => { down = false; }, true);
+    addEventListener("pointercancel", () => { down = false; }, true);
+    try { // pauza z systemu (słuchawki, klawiatura, Windows) idzie przez Media Session
+      const ms = navigator.mediaSession, set = ms && ms.setActionHandler;
+      if (set) ms.setActionHandler = function (a, h) { return set.call(this, a, h && /pause|stop|play/.test(a) ? function () { intent(); return h.apply(this, arguments); } : h); };
+    } catch (_) {}
+    const healBump = (k) => {
+      try {
+        const d = new Date().toISOString().slice(0, 10);
+        let h = origParse(localStorage.getItem("ytx_health") || "{}");
+        if (h.d !== d) h = { d, strip: 0, ads: 0, skip: 0 };
+        h[k] = (h[k] || 0) + 1;
+        localStorage.setItem("ytx_health", origStr(h));
+      } catch (_) {}
+    };
+    document.addEventListener("timeupdate", (e) => { if (e.target.tagName === "VIDEO" && !e.target.paused) playingAt = now(); }, true);
+    document.addEventListener("seeking", (e) => {
+      if (e.target.tagName !== "VIDEO" || !location.pathname.startsWith("/watch")) return;
+      if (selfSeek) { selfSeek = false; return; } // nasze ponowienie – licz dalej od pierwotnego przewinięcia
+      seekAt = now(); step = 0;
+      wasPlaying = seekAt - playingAt < 1500 && seekAt - intentAt > 1500; // grał i nie zatrzymałeś go tuż przed
+    }, true);
+    setInterval(() => {
+      if (!seekAt) return;
+      const p = document.getElementById("movie_player"), v = p && p.querySelector("video");
+      if (!p || !v || typeof p.getPlayerState !== "function") return;
+      const dt = now() - seekAt, st = p.getPlayerState();
+      if (!wasPlaying || intentAt > seekAt || p.classList.contains("ad-showing") || dt > 40000) { seekAt = 0; return; }
+      if (down || document.hidden) return; // przeciąganie suwaka / karta w tle – nie ruszamy
+      if (!v.paused && v.readyState >= 3 && st === 1) { seekAt = 0; return; } // gra – wszystko dobrze
+      if (st === 2 && v.paused && dt > 1200 && v.readyState >= 2) { // stoi na pauzie, której nie było
+        seekAt = 0; performance.mark("yt-heal play"); healBump("heal");
+        try { p.playVideo(); } catch (_) {}
+        return;
+      }
+      if ((st === 3 || st === -1 || v.readyState < 3) && dt > 5000 && step === 0) { // brak danych – ponów przewinięcie
+        step = 1; selfSeek = true; performance.mark("yt-heal seek"); healBump("heal");
+        try { p.seekTo(Math.max(0, (p.getCurrentTime() || 0) - 0.2), true); } catch (_) {}
+        return;
+      }
+      if ((st === 3 || st === -1 || v.readyState < 3) && dt > 10000 && step === 1) { // dalej nic – wczytaj film w tym miejscu
+        step = 2; seekAt = 0; performance.mark("yt-heal reload"); healBump("heal");
+        const id = new URLSearchParams(location.search).get("v");
+        try { if (id && typeof p.loadVideoById === "function") p.loadVideoById(id, Math.floor(p.getCurrentTime() || 0)); } catch (_) {}
+      }
+    }, 250);
+  }
 
   // Diagnostyka czasu startu (performance.getEntriesByType("mark"))
   for (const ev of ["loadstart", "loadedmetadata", "canplay", "playing", "waiting"]) {

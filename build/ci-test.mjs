@@ -122,10 +122,73 @@ async function gate(dir) {
         await p.done();
       }
       if (reachable && !blocked) fails.push("na stronach testowych nic nie zostało zablokowane");
+      // YouTube: błędy przypisane wtyczce + przewijanie filmu (po przewinięciu film ma grać dalej)
+      try { fails.push(...(await ytTest(c))); } catch (e) { console.log("YouTube test pominięty:", e.message); }
+      // płynność przewijania stron: wtyczka nie może sama blokować strony
+      for (const u of ["https://www.wp.pl/", "https://www.onet.pl/"]) {
+        try {
+          const r = await scrollTest(c, u);
+          console.log("płynność", u, JSON.stringify(r));
+          if (r.extMax > 250) fails.push(`${u}: skrypt wtyczki blokował stronę ${r.extMax} ms`);
+          if (r.extProfMs > 1500) fails.push(`${u}: skrypty wtyczki zajęły ${r.extProfMs} ms CPU w 12 s przewijania (${r.extTop.slice(0, 2).join(", ")})`);
+        } catch (e) { console.log("płynność pominięta", u, e.message); }
+      }
     }
+    // znane, raz naprawione problemy nie mogą wrócić
+    const { runGuards } = await import("./guards.mjs");
+    fails.push(...runGuards(dir));
   } finally { c.close(); proc.kill(); }
   if (fails.length) { console.log("::error::Testy wtyczki NIEUDANE: " + fails.join(" | ")); process.exit(1); }
   console.log("Testy wtyczki: OK");
+}
+
+// YouTube w bramce: (1) żaden błąd w konsoli nie może pochodzić z plików wtyczki (wersja 3.7: "Blocked script
+// execution" przypisany wtyczce przez owinięty appendChild), (2) film przewinięty w 3 miejsca ma grać dalej,
+// a nie stać na pauzie. Gdy w danym środowisku YouTube w ogóle nie odtwarza filmów – część (2) jest pomijana.
+async function ytTest(c) {
+  const fails = [];
+  await c.send("Network.setCookie", { name: "SOCS", value: "CAI", domain: ".youtube.com", path: "/", secure: true }).catch(() => {});
+  for (const vid of ["dQw4w9WgXcQ", "jNQXAC9IVRw"]) {
+    const { targetId } = await c.send("Target.createTarget", { url: "about:blank" });
+    const { sessionId: s } = await c.send("Target.attachToTarget", { targetId, flatten: true });
+    const errs = [];
+    const fromExt = (st) => (st?.callFrames || []).some((f) => /^chrome-extension:/.test(f.url));
+    const off = c.on((m) => {
+      if (m.sessionId !== s) return;
+      if (m.method === "Log.entryAdded" && m.params.entry.level === "error" && (fromExt(m.params.entry.stackTrace) || /^chrome-extension:/.test(m.params.entry.url || ""))) errs.push(m.params.entry.text.slice(0, 120));
+      if (m.method === "Runtime.exceptionThrown" && (fromExt(m.params.exceptionDetails.stackTrace) || /^chrome-extension:/.test(m.params.exceptionDetails.url || ""))) errs.push((m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text).slice(0, 120));
+    });
+    try {
+      await c.send("Log.enable", {}, s); await c.send("Runtime.enable", {}, s); await c.send("Page.enable", {}, s);
+      await c.send("Emulation.setDeviceMetricsOverride", { width: 1600, height: 900, deviceScaleFactor: 1, mobile: false }, s);
+      await c.send("Page.navigate", { url: "https://www.youtube.com/watch?v=" + vid }, s).catch(() => {});
+      let played = false;
+      for (let i = 0; i < 80 && !played; i++) {
+        await sleep(250);
+        played = await evalIn(c, s, `(()=>{const v=document.querySelector('#movie_player video');return !!(v&&v.currentTime>0.5&&!/ad-showing/.test(document.getElementById('movie_player').className))})()`).catch(() => false);
+      }
+      console.log("YouTube", vid, "odtwarza:", played);
+      if (played) {
+        const res = await evalIn(c, s, `(async()=>{const w=(ms)=>new Promise(r=>setTimeout(r,ms));const p=document.getElementById('movie_player'),v=p.querySelector('video');const d=p.getDuration();const out=[];
+          const L=window.__adkSeekLog=[];const T0=performance.now();const op=HTMLMediaElement.prototype.pause;HTMLMediaElement.prototype.pause=function(){L.push(Math.round(performance.now()-T0)+' pause() '+(new Error().stack||'').split('\\n').slice(2,16).map(x=>x.trim().replace(/https:[^ ]*\\/(\\w+\\.js)/,'$1')).join(' < '));return op.apply(this,arguments)};
+          const yp=document.querySelector('ytd-player');if(yp&&yp.pause){const o=yp.pause;yp.pause=function(){L.push('YTD.pause() '+(new Error().stack||'').split('\\n').slice(2,10).map(x=>x.trim().replace(/https:[^ ]*\\/(m=[\\w,]+|\\w+\\.js)/,'$1')).join(' < '));return o.apply(this,arguments)}}
+          for(const ev of ['pause','play','seeking','seeked','playing','waiting'])v.addEventListener(ev,()=>L.push(Math.round(performance.now()-T0)+' '+ev+' rs'+v.readyState+' st'+p.getPlayerState()+' hid'+document.hidden));
+          for(const f of [0.25,0.6,0.4]){p.seekTo(Math.floor(d*f),true);const t0=performance.now();let ok=false;
+            for(let i=0;i<75;i++){await w(200);if(!v.paused&&v.readyState>=3&&p.getPlayerState()===1){ok=true;break}}
+            out.push({f,ok,ms:Math.round(performance.now()-t0),st:p.getPlayerState(),paused:v.paused});await w(1200)}
+          return {out,log:[...new Set(L.map(x=>x.replace(/^\\d+ /,'')))].slice(0,12),marks:performance.getEntriesByType('mark').filter(m=>/heal|reload|variant/.test(m.name)).map(m=>m.name)}})()`);
+        if (process.env.YT_DEBUG) console.log(JSON.stringify(res, null, 1));
+        res.marks.length && console.log("YouTube samonaprawa:", res.marks.join(", "));
+        console.log("YouTube przewijanie", JSON.stringify(res.out));
+        const stuck = res.out.filter((r) => !r.ok && r.paused && r.st === 2);
+        if (stuck.length) fails.push(`YouTube: film zatrzymany po przewinięciu (${stuck.length}/3)`);
+      }
+      await sleep(1000);
+      if (errs.length) fails.push("YouTube: błędy w konsoli pochodzące z wtyczki: " + [...new Set(errs)].slice(0, 3).join(" | "));
+      if (played) break;
+    } finally { off(); await c.send("Target.closeTarget", { targetId }).catch(() => {}); }
+  }
+  return fails;
 }
 
 async function runSites(port, ext, sites, tag) {
@@ -188,8 +251,99 @@ async function compare(ext, ubol, sitesFile, outFile) {
   console.log("PODSUMOWANIE", JSON.stringify(report.summary), "YT", JSON.stringify(report.youtube));
 }
 
+// Płynność przewijania: ta sama strona z wtyczką i bez, procesor spowolniony 4x (jak słabszy laptop),
+// ~12 s przewijania kółkiem. Mierzy długie klatki (Long Animation Frames) i czas skryptów/stylów wtyczki.
+const LOAF_START = `(()=>{window.__adkLoaf=[];new PerformanceObserver(l=>{for(const e of l.getEntries())window.__adkLoaf.push(e)}).observe({type:'long-animation-frame'});return 1})()`;
+const LOAF_READ = `(()=>{const E=window.__adkLoaf||[];const ext=(s)=>/^chrome-extension:/.test(s.sourceURL||'');
+  let extMs=0,extMax=0;const by={};
+  for(const e of E)for(const s of e.scripts){if(!ext(s))continue;extMs+=s.duration;extMax=Math.max(extMax,s.duration);const k=(s.sourceURL||'').replace(/^chrome-extension:\\/\\/\\w+\\//,'')+' '+s.invokerType;by[k]=(by[k]||0)+s.duration}
+  for(const k in by)by[k]=Math.round(by[k]);
+  return {frames200:E.filter(e=>e.duration>200).length,frames500:E.filter(e=>e.duration>500).length,maxFrame:Math.round(Math.max(0,...E.map(e=>e.duration))),
+    block:Math.round(E.reduce((a,e)=>a+e.blockingDuration,0)),extMs:Math.round(extMs),extMax:Math.round(extMax),by,styles:document.querySelectorAll('style').length}})()`;
+async function scrollTest(c, u) {
+  const p = await openPage(c, u, 2500);
+  const s = p.sessionId;
+  await c.send("Performance.enable", {}, s);
+  await c.send("Emulation.setCPUThrottlingRate", { rate: 4 }, s);
+  await evalIn(c, s, LOAF_START);
+  await c.send("Profiler.enable", {}, s);
+  await c.send("Profiler.setSamplingInterval", { interval: 1000 }, s);
+  await c.send("Profiler.start", {}, s);
+  const m0 = Object.fromEntries((await c.send("Performance.getMetrics", {}, s)).metrics.map((m) => [m.name, m.value]));
+  for (let i = 0; i < 48; i++) {
+    await c.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: 800, y: 450, deltaX: 0, deltaY: 300 }, s).catch(() => {});
+    // kursor stoi nad stroną jak u człowieka (najechanie na linki: prefetch/prerender po najechaniu)
+    await c.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 790 + (i % 3) * 10, y: 450 }, s).catch(() => {});
+    await sleep(250);
+  }
+  await sleep(1500);
+  const m1 = Object.fromEntries((await c.send("Performance.getMetrics", {}, s)).metrics.map((m) => [m.name, m.value]));
+  const { profile } = await c.send("Profiler.stop", {}, s);
+  const r = await evalIn(c, s, LOAF_READ);
+  r.scrollY = await evalIn(c, s, "Math.round(scrollY)");
+  // czas CPU (self time) funkcji z plików wtyczki, wg pliku i funkcji
+  const dt = new Map();
+  profile.samples.forEach((id, i) => dt.set(id, (dt.get(id) || 0) + (profile.timeDeltas[i] || 0)));
+  const prof = {};
+  let extProf = 0;
+  for (const n of profile.nodes) {
+    const u = n.callFrame.url || "";
+    if (!u.startsWith("chrome-extension://")) continue;
+    const ms = (dt.get(n.id) || 0) / 1000;
+    if (!ms) continue;
+    extProf += ms;
+    const k = u.replace(/^chrome-extension:\/\/\w+\//, "") + ":" + (n.callFrame.functionName || "(anon)") + ":" + n.callFrame.lineNumber;
+    prof[k] = (prof[k] || 0) + ms;
+  }
+  r.extProfMs = Math.round(extProf);
+  r.extTop = Object.entries(prof).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, v]) => k + " " + Math.round(v));
+  const d = (k) => Math.round(((m1[k] || 0) - (m0[k] || 0)) * 1000);
+  Object.assign(r, { taskMs: d("TaskDuration"), styleMs: d("RecalcStyleDuration"), layoutMs: d("LayoutDuration"), scriptMs: d("ScriptDuration") });
+  await c.send("Emulation.setCPUThrottlingRate", { rate: 1 }, s).catch(() => {});
+  await p.done();
+  return r;
+}
+async function perf(ext, sitesArg, outFile) {
+  const sites = sitesArg ? (fs.existsSync(sitesArg) ? fs.readFileSync(sitesArg, "utf8").split(/\r?\n/).map((x) => x.trim()).filter((x) => x && !x.startsWith("#")) : sitesArg.split(",")) : PERF_SITES;
+  const run = async (port, withExt) => {
+    const { proc, ws } = await launch(port);
+    const c = await connect(ws);
+    const out = {};
+    try {
+      if (withExt) { await loadExt(c, ext); await sleep(5000); }
+      for (const u of sites) {
+        try { out[u] = await scrollTest(c, u); } catch (e) { out[u] = { err: String(e.message).slice(0, 80) }; }
+        console.log(withExt ? "AdKick" : "bez   ", u, JSON.stringify(out[u]));
+      }
+    } finally { c.close(); proc.kill(); }
+    return out;
+  };
+  const a = await run(9321, true), b = await run(9322, false);
+  const fails = [];
+  for (const u of sites) {
+    const x = a[u], y = b[u];
+    if (!x || !y || x.err || y.err) continue;
+    // wtyczka nie może sama robić zacięć: pojedynczy skrypt wtyczki > 250 ms (przy 4x wolniejszym CPU)
+    // albo łącznie > 1,5 s skryptów wtyczki w czasie 12 s przewijania
+    if (x.extMax > 250) fails.push(`${u}: skrypt wtyczki blokował stronę ${x.extMax} ms (${Object.entries(x.by).sort((p, q) => q[1] - p[1])[0]?.[0]})`);
+    if (Math.max(x.extMs, x.extProfMs || 0) > 1500) fails.push(`${u}: skrypty wtyczki łącznie ${x.extMs} ms podczas przewijania`);
+    // przeliczanie stylów nie może być wielokrotnie dłuższe niż bez wtyczki (np. ciężkie selektory :has)
+    if (x.styleMs > Math.max(1500, y.styleMs * 2.5)) fails.push(`${u}: przeliczanie stylów ${x.styleMs} ms (bez wtyczki ${y.styleMs} ms)`);
+  }
+  if (outFile) fs.writeFileSync(outFile, JSON.stringify({ date: new Date().toISOString(), adkick: a, bez: b, fails }, null, 1));
+  if (fails.length) { console.log("::error::Płynność NIEUDANA: " + fails.join(" | ")); return false; }
+  console.log("Płynność: OK");
+  return true;
+}
+const PERF_SITES = ["https://www.wp.pl/", "https://www.onet.pl/", "https://www.interia.pl/", "https://www.youtube.com/"];
+
 const [mode, ...args] = process.argv.slice(2);
 if (mode === "gate") await gate(args[0]);
+else if (mode === "yt") { // szybki test samego YouTube: node ci-test.mjs yt <ext>
+  const { proc, ws } = await launch(9331); const c = await connect(ws);
+  try { if (args[0]) { await loadExt(c, args[0]); await sleep(4000); } const f = await ytTest(c); console.log(f.length ? "NIEUDANE: " + f.join(" | ") : "YouTube: OK"); } finally { c.close(); proc.kill(); }
+}
+else if (mode === "perf") { if (!(await perf(...args))) process.exit(1); }
 else if (mode === "compare") await compare(...args);
 else { console.log("użycie: node ci-test.mjs gate <ext> | compare <ext> <ubol> <sites> <out.json>"); process.exit(2); }
 process.exit(0);

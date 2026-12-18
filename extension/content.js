@@ -62,6 +62,29 @@
     if (v && v.paused && v.currentTime > 0) v.play().catch(() => {});
     bump("enf");
   };
+  // Okno zgody na cookies YouTube (ytd-consent-bump-v2-lightbox): dopóki jest w stronie, YouTube co 100 ms
+  // zatrzymuje film (także gdy okno jest niewidoczne) – film "sam się pauzuje" po przewinięciu.
+  // Wybieramy "Odrzuć wszystko" (najmniej danych dla Google); gdy przycisku brak – usuwamy okno (usunięcie
+  // wyłącza zatrzymywanie) i wznawiamy film, jeśli przed chwilą grał.
+  let lastPlay = 0;
+  document.addEventListener("timeupdate", (e) => { if (e.target.tagName === "VIDEO" && !e.target.paused) lastPlay = performance.now(); }, true);
+  const consentBump = () => {
+    const lb = document.querySelector("ytd-consent-bump-v2-lightbox");
+    if (!lb) return;
+    const resume = performance.now() - lastPlay < 3000 || !lastPlay;
+    if (!lb.__adkT) {
+      lb.__adkT = performance.now();
+      const rej = [...lb.querySelectorAll("button,[role=button],a")].find((b) => /odrzu[cć] wszystko|reject all|alle ablehnen|tout refuser/i.test((b.getAttribute("aria-label") || "") + " " + (b.textContent || "")));
+      if (rej) { rej.click(); bump("consent"); return; }
+    } else if (performance.now() - lb.__adkT < 1500) return; // czekamy, aż YouTube sam zamknie okno po "Odrzuć"
+    (lb.closest("ytd-consent-bump-v2-renderer") || lb).remove();
+    lb.remove();
+    document.querySelectorAll("tp-yt-iron-overlay-backdrop").forEach((b) => b.remove());
+    document.body && document.body.style.removeProperty("overflow");
+    const v = document.querySelector("#movie_player video");
+    if (resume && v && v.paused) v.play().catch(() => {});
+    bump("consent");
+  };
   // Bez miniodtwarzacza: wyjście z filmu (wstecz, logo, inny link) zamyka film zamiast zmniejszać go do okienka
   const closeMini = () => {
     const app = document.querySelector("ytd-app");
@@ -82,7 +105,7 @@
   };
   watchApp();
 
-  if (!(localStorage.getItem("ytx_off") || "").includes("tick")) setInterval(() => { tick(); enforcement(); closeMini(); }, 250);
+  if (!(localStorage.getItem("ytx_off") || "").includes("tick")) setInterval(() => { tick(); enforcement(); consentBump(); closeMini(); }, 250);
 
   // Pomiar: ile trwa start filmu (konsola F12 → "[YT]")
   let t0 = performance.now();
