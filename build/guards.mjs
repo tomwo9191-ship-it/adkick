@@ -37,6 +37,12 @@ export function runGuards(dir) {
   // 3.7.1: odczyt stylów strony co 300 ms (wpfast) / innerText odtwarzaczy co 150 ms (speed) = stałe przeliczanie strony
   check(!/setInterval\(unlock/.test(rd("wpfast.js")), "wpfast.js sprawdza blokadę przewijania w pętli co 300 ms (wersja 3.7.1)");
   check(!/\}, 150\);/.test(speed), "speed.js: pętla odtwarzaczy WP co 150 ms (wersja 3.7.1)");
+  // 3.8.2: film sam się pauzował po kliknięciu – (a) własny mechanizm wariantów/przeładowań gryzł się z filtrem uBO,
+  // (b) okienko anty-adblock "bka" woła ytd-player.pause()
+  const inj2 = rd("inject.js");
+  check(!/Array\.prototype\.push\s*=/.test(inj2), "inject.js podmienia Array.prototype.push (przeładowania na sygnał 104/105 – film staje, wersja 3.8.2)");
+  check(/ytx_on/.test(inj2) && /let variant = -1;/.test(inj2), "inject.js: własny mechanizm wariantów włączony domyślnie (konflikt z filtrem uBO, wersja 3.8.2)");
+  check(/bkaEnforcement|yt-bka-pause-ignored/.test(inj2), "inject.js bez ignorowania pauzy od okienka anty-adblock (wersja 3.8.2)");
   // 3.8.1: reklamy migały przez pierwsze sekundy – ukrywanie musi działać od pierwszej klatki
   const csAll = (man.content_scripts || []);
   check(csAll.some((c) => (c.css || []).includes("generic-static.css") && (c.matches || []).includes("<all_urls>")), "manifest: brak statycznego CSS ogólnego (generic-static.css) – reklamy migają na starcie (wersja 3.8.1)");

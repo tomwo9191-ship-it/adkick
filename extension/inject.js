@@ -141,8 +141,13 @@
   // na zawsze, a z wariantem 1 przewijanie filmu trwało 4–13 s (zamiast ~2 s).
   const VKEY = "ytx_variant";
   const saveVariant = () => { try { if (variant > 0) localStorage.setItem(VKEY, variant + "|" + Date.now()); else localStorage.removeItem(VKEY); } catch (_) {} };
+  // 3.8.2: WYŁĄCZONE domyślnie. Aktualne filtry uBO (wykonywane przez wtyczkę jako scriptlety) mają własny, codziennie
+  // poprawiany mechanizm: wybór wariantu przez znacznik w userAgent i przeładowanie TYLKO przy prawdziwym zawieszeniu
+  // (bufor 0 s, rozdzielczość 0x0). Ten starszy, własny mechanizm działał równolegle – inne parametry zapytania
+  // i przeładowania na sam sygnał 104/105 bajtów – więc oba przeładowywały film na zmianę: film stał albo sam się
+  // pauzował zaraz po kliknięciu. Włączenie do diagnostyki: localStorage.ytx_on = "screen".
   let variant = -1;
-  if (!off("screen")) {
+  if ((localStorage.getItem("ytx_on") || "").includes("screen") && !off("screen")) {
     const [v, at] = (localStorage.getItem(VKEY) || "").split("|");
     variant = at && Date.now() - +at < 864e5 ? Math.min(VARIANTS.length - 1, Math.max(0, +v || 0)) : 0;
   }
@@ -184,15 +189,8 @@
     reloaded = false;
     saveVariant();
   }, true);
-  // Sygnał "czekaj" od serwera wideo (krótka wiadomość 104/105 bajtów – ten sam znacznik co w uBO)
-  const origPush = Array.prototype.push;
-  Array.prototype.push = function (x) {
-    if (x && x.constructor === Uint8Array && (x.length === 104 || x.length === 105) && x.buffer.byteLength === x.length && variant >= 0) {
-      const p = document.getElementById("movie_player");
-      if (p && !p.classList.contains("ad-showing")) setTimeout(() => reload("sig"), 0);
-    }
-    return origPush.apply(this, arguments);
-  };
+  // (3.8.2: usunięte przeładowanie na sygnał 104/105 bajtów i podmiana Array.prototype.push – robi to filtr uBO,
+  //  i to tylko gdy film naprawdę stoi)
   // Pierwsze wejście na stronę filmu: odpowiedź wbudowana w HTML jest bez parametru (zwykle z doklejonym
   // oczekiwaniem) – od razu wczytaj film ponownie z parametrem, zamiast czekać na zawieszenie.
   let firstStart = true;
@@ -218,7 +216,7 @@
   // 5) Samonaprawa po przewinięciu filmu (klik w pasek postępu, strzałki, rozdziały).
   //    YouTube przy przewijaniu sam robi pauza → przewinięcie → odtwarzanie. Gdy film grał, a po przewinięciu
   //    zostaje zatrzymany, choć go nie zatrzymałeś – wznawiamy. Gdy dane nie przychodzą: po 5 s ponawiamy
-  //    przewinięcie, po 10 s wczytujemy film ponownie w tym samym miejscu. Wyłączenie: ytx_off=seekfix.
+  //    przewinięcie, zawieszenie przejmuje filtr uBO. Wyłączenie: ytx_off=seekfix.
   if (!off("seekfix")) {
     let intentAt = -1e9, playingAt = -1e9, seekAt = 0, wasPlaying = false, step = 0, selfSeek = false, down = false;
     const now = () => performance.now();
@@ -272,12 +270,35 @@
         try { p.seekTo(Math.max(0, (p.getCurrentTime() || 0) - 0.2), true); } catch (_) {}
         return;
       }
-      if ((st === 3 || st === -1 || v.readyState < 3) && dt > 10000 && step === 1) { // dalej nic – wczytaj film w tym miejscu
-        step = 2; seekAt = 0; performance.mark("yt-heal reload"); healBump("heal");
-        const id = new URLSearchParams(location.search).get("v");
-        try { if (id && typeof p.loadVideoById === "function") p.loadVideoById(id, Math.floor(p.getCurrentTime() || 0)); } catch (_) {}
-      }
+      // (bez ponownego wczytywania filmu – przy prawdziwym zawieszeniu robi to filtr uBO; dwa mechanizmy naraz się gryzły)
     }, 250);
+  }
+
+  // 7) Okienko anty-adblock "bka" (auxiliaryUi.messageRenderers.bkaEnforcementMessageViewModel w odpowiedzi /player):
+  //    zaraz po starcie filmu YouTube otwiera je (LOCKED_MODAL) i woła ytd-player.pause() – film "sam się pauzuje"
+  //    po kliknięciu. Usunięcie polecenia z odpowiedzi blokuje start filmu (sprawdzone), więc zostawiamy je,
+  //    a ignorujemy samą pauzę z ytd-player, gdy w bieżącej odpowiedzi jest to okienko. Twoje pauzy (klik, spacja)
+  //    idą bezpośrednio do odtwarzacza, nie przez ytd-player.pause(). Okienko jest ukryte (styles.css, content.js).
+  //    Wyłączenie: ytx_off=bka.
+  if (!off("bka")) {
+    const bka = () => {
+      try {
+        const m = document.getElementById("movie_player")?.getPlayerResponse?.()?.auxiliaryUi?.messageRenderers;
+        return !!m && Object.keys(m).some((k) => /enforcement/i.test(k));
+      } catch (_) { return false; }
+    };
+    const patchYtdPlayer = () => {
+      for (const el of document.getElementsByTagName("ytd-player")) {
+        if (el.__adkP || typeof el.pause !== "function") continue;
+        const orig = el.pause;
+        el.__adkP = 1;
+        el.pause = function () {
+          if (bka() && location.pathname.startsWith("/watch")) { performance.mark("yt-bka-pause-ignored"); return; }
+          return orig.apply(this, arguments);
+        };
+      }
+    };
+    setInterval(patchYtdPlayer, 400);
   }
 
   // 6) Kodek: AV1 bez sprzętowego dekodowania (starsze laptopy/karty) liczy procesor – duże zużycie CPU,
