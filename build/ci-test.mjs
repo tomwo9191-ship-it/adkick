@@ -593,7 +593,7 @@ async function ffGate(dir) {
     await msg("ytx-off", false); await st("po wyłączniku", true);
     // film YouTube osadzony na obcej stronie: zaślepka → kliknięcie → gra
     try {
-      const sv = http.createServer((q, r) => { r.setHeader("content-type", "text/html; charset=utf-8"); r.end("<!doctype html><title>film</title><h1>Artykuł</h1><iframe width=640 height=360 src='https://www.youtube.com/embed/dQw4w9WgXcQ' allowfullscreen></iframe>"); });
+      const sv = http.createServer((q, r) => { r.setHeader("content-type", "text/html; charset=utf-8"); r.end("<!doctype html><title>film</title><h1>Artykuł</h1><iframe width=640 height=360 src='https://www.youtube.com/embed/aqz-KE-bpKQ' allowfullscreen></iframe>"); });
       await new Promise((r) => sv.listen(0, "127.0.0.1", r)); sv.unref();
       p = await openPage(c, "http://127.0.0.1:" + sv.address().port + "/", 2500);
       const pos = await evalIn(c, p.sessionId, "(()=>{const f=[...document.querySelectorAll('iframe')].find(f=>/youtube/.test(f.getAttribute('src')||''));if(!f)return null;f.scrollIntoView({block:'center'});const r=f.getBoundingClientRect();return {fac:f.hasAttribute('srcdoc'),x:r.x+r.width/2,y:r.y+r.height/2}})()");
@@ -604,7 +604,7 @@ async function ffGate(dir) {
         const tree = (await c.bidi("browsingContext.getTree", { root: p.sessionId })).contexts[0].children.filter((x) => /youtube/.test(x.url));
         const v = tree[0] && (await evalIn(c, tree[0].context, "(()=>{const v=document.querySelector('video');return {t:v?v.currentTime:-1,muted:v&&v.muted,txt:document.body.innerText.slice(0,80)}})()"));
         console.log("film osadzony: zaślepka", pos.fac, "po kliknięciu", JSON.stringify(v || null));
-        if (!pos.fac) fails.push("osadzony film YouTube bez zaślepki"); else if (!v) fails.push("osadzony film YouTube nie otwiera się po kliknięciu");
+        if (!pos.fac) fails.push("osadzony film YouTube bez zaślepki"); else if (!v || !(v.t > 0.5)) fails.push("osadzony film YouTube nie gra po kliknięciu: " + JSON.stringify(v || null));
       }
       else fails.push("test osadzonego filmu: brak ramki");
       await p.done(); sv.close();
