@@ -8,15 +8,17 @@ permissions:
   actions: read
 jobs:
   ff:
-    runs-on: ubuntu-latest
+    strategy: { fail-fast: false, matrix: { proba: [1, 2, 3, 4, 5, 6], os: [ubuntu-latest, windows-latest] } }
+    runs-on: ${{ matrix.os }}
+    defaults: { run: { shell: bash } }
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: build/package-lock.json }
-      - run: curl -fsSL https://tomwo9191-ship-it.github.io/adkick/adkick-firefox.xpi -o adkick.xpi && unzip -l adkick.xpi | grep META-INF && node build/ff-signed-test.mjs adkick.xpi
-      - name: Aktualizacja ze starej podpisanej wersji przez internet
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
+      - name: YouTube w Firefoksie (kilka maszyn - Google blokuje czesc adresow)
+        env: { ADK_BROWSER: firefox }
         run: |
-          gh run download 50516894719 -n github-pages -D old && mkdir -p oldsite && tar -xf old/artifact.tar -C oldsite
-          node build/ff-update-test.mjs oldsite/adkick-firefox.xpi
+          [ "$RUNNER_OS" = Windows ] && export FIREFOX_BIN="C:/Program Files/Mozilla Firefox/firefox.exe"
+          curl -fsSL https://tomwo9191-ship-it.github.io/adkick/adkick-firefox-niepodpisany.zip -o ff.zip && mkdir ext && (unzip -q ff.zip -d ext || 7z x -y -oext ff.zip > /dev/null)
+          node build/ci-test.mjs yt ext
