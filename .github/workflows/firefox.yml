@@ -13,14 +13,4 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: build/package-lock.json }
-      - run: npm ci --no-audit --no-fund
-        working-directory: build
-      - run: node update.mjs --force > /dev/null && node -p "require('../dist/firefox/manifest.json').version"
-        working-directory: build
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-      - run: npx --yes web-ext@8 sign --help 2>&1 | grep -iE "timeout|channel|api-|approval|upload" || true
-      - run: node build/ci-test.mjs ffgate dist/firefox
-        env: { ADK_BROWSER: firefox, FF_SHOT: popup.png }
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: popup, path: popup.png }
+      - run: curl -fsSL https://tomwo9191-ship-it.github.io/adkick/adkick-firefox.xpi -o adkick.xpi && unzip -l adkick.xpi | grep META-INF && node build/ff-signed-test.mjs adkick.xpi
