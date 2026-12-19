@@ -11,9 +11,12 @@ import path from "node:path";
 import http from "node:http";
 
 const CHROME = process.env.CHROME_BIN || "google-chrome";
+// ADK_BROWSER=firefox: te same testy w Firefoksie (ff-driver.mjs)
+const FF = process.env.ADK_BROWSER === "firefox" ? await import("./ff-driver.mjs") : null;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function launch(port) {
+  if (FF) return FF.launch(port);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "adk-"));
   const p = spawn(CHROME, ["--headless=new", "--remote-debugging-port=" + port, "--user-data-dir=" + dir, "--no-first-run", "--no-default-browser-check",
     "--enable-unsafe-extension-debugging", "--mute-audio", "--autoplay-policy=no-user-gesture-required", "--no-sandbox", "about:blank"], { stdio: "ignore" });
@@ -23,6 +26,7 @@ async function launch(port) {
   throw new Error("Chrome się nie uruchomił");
 }
 async function connect(wsUrl) {
+  if (FF) return FF.connect(wsUrl);
   const ws = new WebSocket(wsUrl);
   await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
   let id = 0;
@@ -42,6 +46,7 @@ const evalIn = async (c, s, expression) => {
   return r.result.value;
 };
 async function swSession(c, extId) {
+  if (FF) return c.extSession();
   for (let i = 0; i < 30; i++) {
     const { targetInfos } = await c.send("Target.getTargets");
     const t = targetInfos.find((t) => t.type === "service_worker" && t.url.startsWith("chrome-extension://" + extId + "/"));
@@ -175,10 +180,10 @@ async function ytTest(c) {
     const { targetId } = await c.send("Target.createTarget", { url: "about:blank" });
     const { sessionId: s } = await c.send("Target.attachToTarget", { targetId, flatten: true });
     const errs = [];
-    const fromExt = (st) => (st?.callFrames || []).some((f) => /^chrome-extension:/.test(f.url));
+    const fromExt = (st) => (st?.callFrames || []).some((f) => /^(chrome|moz)-extension:/.test(f.url));
     const off = c.on((m) => {
       if (m.sessionId !== s) return;
-      if (m.method === "Log.entryAdded" && m.params.entry.level === "error" && (fromExt(m.params.entry.stackTrace) || /^chrome-extension:/.test(m.params.entry.url || ""))) errs.push(m.params.entry.text.slice(0, 120));
+      if (m.method === "Log.entryAdded" && m.params.entry.level === "error" && (fromExt(m.params.entry.stackTrace) || /^(chrome|moz)-extension:/.test(m.params.entry.url || ""))) errs.push(m.params.entry.text.slice(0, 120));
       if (m.method === "Runtime.exceptionThrown" && (fromExt(m.params.exceptionDetails.stackTrace) || /^chrome-extension:/.test(m.params.exceptionDetails.url || ""))) errs.push((m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text).slice(0, 120));
     });
     try {
@@ -546,6 +551,33 @@ const PERF_SITES = ["https://www.wp.pl/", "https://www.onet.pl/", "https://www.i
 
 const [mode, ...args] = process.argv.slice(2);
 if (mode === "gate") await gate(args[0]);
+else if (mode === "ffdiag") { // Firefox: co działa, jakie błędy zgłasza – ADK_BROWSER=firefox node ci-test.mjs ffdiag <ext>
+  const { proc, ws, log } = await launch(9350); const c = await connect(ws);
+  const step = async (n, f) => { try { console.log("##", n, JSON.stringify(await f())); } catch (e) { console.log("##", n, "BŁĄD", e.message.slice(0, 300)); } };
+  try {
+    console.log("Firefox", c.version);
+    const ext = []; c.on((m) => { if (m.method === "Log.entryAdded" && m.params.entry.level === "error" && /moz-extension/.test(JSON.stringify(m.params.entry))) ext.push(m.params.entry.text.slice(0, 160) + " @ " + m.params.entry.url.slice(-60)); });
+    const errs = {}; c.on((m) => { if (m.method === "Network.loadingFailed") (errs[m.params.errorText] ||= []).push(m.params.url?.slice(0, 70)); });
+    await step("zgody", () => acceptConsents(c, ["https://www.wp.pl/"]));
+    await step("instalacja", () => loadExt(c, args[0])); await sleep(6000);
+    await step("strona wtyczki", () => swSession(c));
+    const sw = await swSession(c).catch(() => null);
+    if (sw) {
+      await step("uprawnienia", () => evalIn(c, sw, "chrome.permissions.getAll()"));
+      await step("dnr", () => evalIn(c, sw, "(async()=>{const d=chrome.declarativeNetRequest;const y=await d.getDynamicRules();return {on:await d.getEnabledRulesets(),free:await d.getAvailableStaticRuleCount(),dyn:y.length,matched:!!d.getMatchedRules,regexVer:await chrome.storage.local.get('regexVer')}})()"));
+      await step("popup", () => evalIn(c, sw, "document.body.innerText.slice(0,600)"));
+    }
+    for (const u of (args[1] || "https://www.wp.pl/,https://www.onet.pl/,https://github.com/,https://www.youtube.com/watch?v=dQw4w9WgXcQ").split(",")) await step(u, async () => {
+      const p = await openPage(c, u, 5000);
+      const r = await evalIn(c, p.sessionId, "({t:document.body.innerText.length,g:!!window[Symbol.for('ytx.inject')],css:document.querySelectorAll('style').length,v:(()=>{const v=document.querySelector('video');return v?[v.currentTime,v.readyState,v.videoHeight]:null})(),h:localStorage.ytx_health||''})");
+      const badge = sw ? await evalIn(c, sw, "(async()=>{const t=(await chrome.tabs.query({})).filter(x=>/^http/.test(x.url||''));return Promise.all(t.map(async x=>[x.url.slice(0,40),await chrome.action.getBadgeText({tabId:x.id})]))})()").catch((e) => e.message) : null;
+      await p.done(); return { ...p.st, ...r, badge };
+    });
+    for (const [k, v] of Object.entries(errs)) console.log("sieć", k, v.length, v.slice(0, 4).join(" | "));
+    console.log("błędy z wtyczki:", ext.length, [...new Set(ext)].slice(0, 25).join("\n   "));
+    console.log("--- konsola Firefoksa"); console.log(fs.readFileSync(log, "utf8").split("\n").filter((l) => /czysty|moz-extension|declarativeNet|Extension|rule/i.test(l)).map((l) => l.slice(0, 260)).slice(0, 60).join("\n"));
+  } finally { c.close(); proc.kill(); }
+}
 else if (mode === "first") { // pierwsza wizyta klatka po klatce: node ci-test.mjs first <ext> [url,…]
   const sites = args[1] ? args[1].split(",") : FIRST_SITES, f = [];
   for (const slow of [false, true]) f.push(...(await firstVisit(args[0], sites, slow, slow ? 9342 : 9341)));

@@ -1,0 +1,26 @@
+# Próby w prawdziwym Firefoksie na gałęzi "firefox" (nic nie publikuje).
+name: Próba Firefox
+on:
+  push:
+    branches: [firefox]
+permissions:
+  contents: read
+jobs:
+  ff:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: build/package-lock.json }
+      - run: npm ci --no-audit --no-fund
+        working-directory: build
+      - run: node update.mjs --force > /dev/null && node -p "require('../dist/firefox/manifest.json').version"
+        working-directory: build
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+      - run: npx --yes web-ext@8 lint -s dist/firefox --self-hosted -o text 2>&1 | tail -60 || true
+      - run: firefox --version && node build/ci-test.mjs ffdiag dist/firefox
+        env: { ADK_BROWSER: firefox }
+      - if: always()
+        run: node build/ci-test.mjs pick dist/firefox; node build/ci-test.mjs yt dist/firefox; node build/ci-test.mjs first dist/firefox
+        env: { ADK_BROWSER: firefox }
