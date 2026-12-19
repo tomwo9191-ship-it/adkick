@@ -18,9 +18,9 @@ jobs:
       - run: node update.mjs --force > /dev/null && node -p "require('../dist/firefox/manifest.json').version"
         working-directory: build
         env: { GITHUB_TOKEN: "${{ github.token }}" }
-      - run: npx --yes web-ext@8 lint -s dist/firefox --self-hosted -o text 2>&1 | tail -60 || true
-      - run: firefox --version && node build/ci-test.mjs ffdiag dist/firefox
-        env: { ADK_BROWSER: firefox }
+      - run: npx --yes web-ext@8 sign --help 2>&1 | grep -iE "timeout|channel|api-|approval|upload" || true
+      - run: node build/ci-test.mjs ffgate dist/firefox
+        env: { ADK_BROWSER: firefox, FF_SHOT: popup.png }
       - if: always()
-        run: for m in ffextra broken; do echo "=== $m"; node build/ci-test.mjs $m dist/firefox || true; done
-        env: { ADK_BROWSER: firefox }
+        uses: actions/upload-artifact@v4
+        with: { name: popup, path: popup.png }

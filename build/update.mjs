@@ -320,9 +320,9 @@ async function main() {
   fs.writeFileSync(stampFile + ".tmp", JSON.stringify(stamp, null, 1));
   fs.renameSync(stampFile + ".tmp", stampFile);
   fs.rmSync(STAGE, { recursive: true, force: true });
+  report(true, "zaktualizowano"); // przed kopią dla Firefoksa – okienko pokazuje tam datę sprawdzenia filtrów
   try { buildFirefox(EXT, process.env.FF_DIR || path.join(DIR, "../dist/firefox"), process.env.FF_UPDATE_URL || ""); } catch (e) { log("Firefox: nie udało się odświeżyć kopii:", String(e.message || e)); }
   log("ZAKTUALIZOWANO: reguł", total, JSON.stringify(lists));
-  report(true, "zaktualizowano");
 }
 
 main().catch((e) => fail("BŁĄD " + String(e.stack || e).slice(0, 800)));

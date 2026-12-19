@@ -549,27 +549,87 @@ const MEM_SITES = ["https://www.wp.pl/", "https://www.onet.pl/", "https://www.in
   "https://www.w3schools.com/html/html_youtube.asp", "https://www.youtube.com/", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"];
 const PERF_SITES = ["https://www.wp.pl/", "https://www.onet.pl/", "https://www.interia.pl/", "https://www.youtube.com/"];
 
-const [mode, ...args] = process.argv.slice(2);
-if (mode === "gate") await gate(args[0]);
-else if (mode === "ffextra") { // reguły regex, pauza strony, ukrywanie przy ścisłym CSP
+// Bramka Firefoksa: to samo, czego wymagamy od wersji Chrome, plus rzeczy, które w Firefoksie działają inaczej.
+async function ffGate(dir) {
+  const fails = [];
   const { proc, ws } = await launch(9351); const c = await connect(ws);
   try {
-    await loadExt(c, args[0]); const sw = await swSession(c);
-    for (let i = 0; i < 12; i++) { await sleep(5000); const r = await evalIn(c, sw, "(async()=>({n:(await chrome.declarativeNetRequest.getDynamicRules()).length,v:(await chrome.storage.local.get('regexVer')).regexVer||''}))()"); console.log("regex", i * 5 + 5, "s", JSON.stringify(r)); if (r.v) break; }
-    console.log("odrzucone", JSON.stringify(await evalIn(c, sw, `(async()=>{const have=new Set((await chrome.declarativeNetRequest.getDynamicRules()).map(r=>r.condition.regexFilter));const out=[];let all=0;for(const f of await fetch('/rulesets/regex/index.json').then(r=>r.json()))for(const r of await fetch('/'+f).then(r=>r.json())){all++;if(have.has(r.condition.regexFilter))continue;const s=await chrome.declarativeNetRequest.isRegexSupported({regex:r.condition.regexFilter}).catch(e=>e.message);let e='';try{await chrome.declarativeNetRequest.updateDynamicRules({addRules:[{...r,id:490000+out.length}]});e='OK'}catch(x){e=x.message}out.push([JSON.stringify(s),e.slice(0,200),JSON.stringify(r).slice(0,220)])}return {all,n:out.length,out:out.slice(0,14)}})()`), null, 1));
+    console.log("Firefox", c.version);
+    const errs = new Set();
+    c.on((m) => { if (m.method === "Log.entryAdded" && m.params.entry.level === "error" && /moz-extension:/.test(m.params.entry.url)) errs.add(m.params.entry.text.slice(0, 140) + " @" + m.params.entry.url.split("/").pop()); });
+    const id = await loadExt(c, dir), sw = await swSession(c);
+    const want = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8")).declarative_net_request.rule_resources.map((r) => r.id);
+    let i = {};
+    for (let k = 0; k < 20; k++) {
+      await sleep(1500);
+      i = await evalIn(c, sw, "(async()=>{const d=chrome.declarativeNetRequest;return {on:await d.getEnabledRulesets(),regex:(await d.getDynamicRules()).length,ver:(await chrome.storage.local.get('regexVer')).regexVer||'',free:await d.getAvailableStaticRuleCount()}})()");
+      if (i.ver) break;
+    }
+    console.log("zestawy:", i.on.length + "/" + want.length, "regex:", i.regex, i.ver ? "(komplet)" : "(NIEDOKOŃCZONE)", "wolne miejsca na reguły:", i.free);
+    if (want.some((x) => !i.on.includes(x))) fails.push("wyłączone zestawy reguł: " + want.filter((x) => !i.on.includes(x)).join(","));
+    if (!i.ver || i.regex < 150) fails.push("reguły regex: " + i.regex + (i.ver ? "" : ", dodawanie nie skończyło się"));
+    fails.push(...(await pickTest(c, id)));
+    // ukrywanie na stronie, która zabrania obcych stylów (CSP)
     const srv = http.createServer((q, r) => { r.setHeader("content-type", "text/html; charset=utf-8"); r.setHeader("content-security-policy", "default-src 'self'; style-src 'self'"); r.end("<!doctype html><title>csp</title><main><div class='x1'>A</div><div class='x2'>B</div></main>"); });
     await new Promise((r) => srv.listen(0, "127.0.0.1", r));
     await evalIn(c, sw, "chrome.storage.local.set({'u:127.0.0.1':['main > div.x2']})");
-    const p = await openPage(c, "http://127.0.0.1:" + srv.address().port + "/", 1500);
-    console.log("CSP: widoczne", await evalIn(c, p.sessionId, "[...document.querySelectorAll('main>div')].map(e=>e.getClientRects().length).join()"), "(oczekiwane 1,0)");
-    await p.done(); srv.close();
-    const st = async () => { const p = await openPage(c, "https://www.onet.pl/", 2500); const r = { blocked: p.st.blocked, off: await evalIn(c, p.sessionId, "document.documentElement.hasAttribute('data-adk-off')") }; await p.done(); return JSON.stringify(r); };
-    console.log("pauza: przed", await st());
-    await evalIn(c, sw, "chrome.runtime.sendMessage({type:'ytx-pause',host:'www.onet.pl',on:true})"); console.log("pauza: włączona", await st());
-    await evalIn(c, sw, "chrome.runtime.sendMessage({type:'ytx-pause',host:'www.onet.pl',on:false})"); console.log("pauza: wyłączona", await st());
-    await evalIn(c, sw, "chrome.runtime.sendMessage({type:'ytx-off',host:'www.onet.pl',on:true})"); console.log("wyłącznik: wtyczka stoi", await st());
-    await evalIn(c, sw, "chrome.runtime.sendMessage({type:'ytx-off',host:'www.onet.pl',on:false})"); console.log("wyłącznik: znów działa", await st());
+    let p = await openPage(c, "http://127.0.0.1:" + srv.address().port + "/", 1500);
+    const csp = await evalIn(c, p.sessionId, "[...document.querySelectorAll('main>div')].map(e=>e.getClientRects().length).join()");
+    console.log("strona z CSP:", csp); if (csp !== "1,0") fails.push("ukrywanie nie działa na stronie z CSP (" + csp + ")");
+    await p.done(); srv.close(); await evalIn(c, sw, "chrome.storage.local.remove('u:127.0.0.1')");
+    // blokowanie, licznik na ikonie, pauza strony, główny wyłącznik
+    const st = async (what, blockedWanted) => {
+      const q = await openPage(c, "https://www.onet.pl/", 3000);
+      const r = { blocked: q.st.blocked, req: q.st.req, off: await evalIn(c, q.sessionId, "document.documentElement.hasAttribute('data-adk-off')"), licznik: await evalIn(c, sw, "(async()=>{const t=(await chrome.tabs.query({})).find(x=>/onet\\.pl/.test(x.url||''));return t?chrome.action.getBadgeText({tabId:t.id}):'?'})()") };
+      await q.done(); console.log("onet.pl –", what, JSON.stringify(r));
+      if (r.req < 10) return;
+      if (blockedWanted ? !r.blocked || r.off || !(+r.licznik > 0) : r.blocked || !r.off) fails.push("onet.pl – " + what + ": " + JSON.stringify(r));
+    };
+    const msg = (type, on) => evalIn(c, sw, "chrome.runtime.sendMessage({type:'" + type + "',host:'www.onet.pl',on:" + on + "})");
+    await st("wtyczka działa", true);
+    await msg("ytx-pause", true); await st("pauza strony", false);
+    await msg("ytx-pause", false); await st("po pauzie", true);
+    await msg("ytx-off", true); await st("główny wyłącznik", false);
+    await msg("ytx-off", false); await st("po wyłączniku", true);
+    // film YouTube osadzony na obcej stronie: zaślepka → kliknięcie → gra
+    try {
+      p = await openPage(c, "https://www.w3schools.com/html/html_youtube.asp", 2500);
+      const pos = await evalIn(c, p.sessionId, "(()=>{const f=[...document.querySelectorAll('iframe')].find(f=>/youtube/.test(f.getAttribute('src')||''));if(!f)return null;f.scrollIntoView({block:'center'});const r=f.getBoundingClientRect();return {fac:f.hasAttribute('srcdoc'),x:r.x+r.width/2,y:r.y+r.height/2}})()");
+      if (pos) {
+        await sleep(800);
+        for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await c.send("Input.dispatchMouseEvent", { type, x: pos.x, y: pos.y }, p.sessionId);
+        await sleep(6000);
+        const tree = (await c.bidi("browsingContext.getTree", { root: p.sessionId })).contexts[0].children.filter((x) => /youtube/.test(x.url));
+        const v = tree[0] && (await evalIn(c, tree[0].context, "(()=>{const v=document.querySelector('video');return {t:v?v.currentTime:-1,muted:v&&v.muted,txt:document.body.innerText.slice(0,80)}})()"));
+        console.log("film osadzony: zaślepka", pos.fac, "po kliknięciu", JSON.stringify(v || null));
+        if (!pos.fac) fails.push("osadzony film YouTube bez zaślepki"); else if (!v) fails.push("osadzony film YouTube nie otwiera się po kliknięciu");
+      }
+      await p.done();
+    } catch (e) { console.log("film osadzony: pominięte", e.message.slice(0, 120)); }
+    try { fails.push(...(await ytTest(c))); } catch (e) { console.log("YouTube test pominięty:", e.message.slice(0, 160)); }
+    for (const u of ["https://www.wp.pl/", "https://www.onet.pl/", "https://www.interia.pl/"]) try { // okna zgód po przewinięciu
+      const q = await openPage(c, u, 2500);
+      for (let k = 0; k < 24; k++) { await c.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: 800, y: 450, deltaX: 0, deltaY: 300 }, q.sessionId); await sleep(200); }
+      await sleep(1200);
+      const ov = await evalIn(c, q.sessionId, OVERLAY_PROBE), y = await evalIn(c, q.sessionId, "Math.round(scrollY)");
+      await q.done(); console.log("przewijanie", u, y, "okno:", ov);
+      if (ov) fails.push(u + ": po przewinięciu stronę zasłania okno: " + ov);
+      if (y < 1000) fails.push(u + ": strona się nie przewija (" + y + ")");
+    } catch (e) { console.log("przewijanie pominięte", u, e.message.slice(0, 100)); }
+    if (process.env.FF_SHOT) { const s = await c.send("Page.captureScreenshot", {}, sw); fs.writeFileSync(process.env.FF_SHOT, Buffer.from(s.data, "base64")); }
+    if (errs.size) { console.log("błędy skryptów wtyczki:\n   " + [...errs].join("\n   ")); fails.push("błędy skryptów wtyczki: " + [...errs].slice(0, 3).join(" | ")); }
   } finally { c.close(); proc.kill(); }
+  for (const slow of [false, true]) fails.push(...(await firstVisit(dir, FIRST_SITES, slow, slow ? 9362 : 9361)));
+  return fails;
+}
+
+const [mode, ...args] = process.argv.slice(2);
+if (mode === "gate") await gate(args[0]);
+else if (mode === "ffgate") { // bramka Firefoksa: ADK_BROWSER=firefox node ci-test.mjs ffgate <ext>
+  const f = await ffGate(args[0]);
+  if (f.length) { console.log("::error::Testy Firefoksa NIEUDANE: " + f.join(" | ")); process.exit(1); }
+  console.log("Testy Firefoksa: OK");
+  process.exit(0);
 }
 else if (mode === "ffdiag") { // Firefox: co działa, jakie błędy zgłasza – ADK_BROWSER=firefox node ci-test.mjs ffdiag <ext>
   const { proc, ws, log } = await launch(9350); const c = await connect(ws);

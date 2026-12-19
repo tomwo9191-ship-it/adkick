@@ -76,9 +76,14 @@ const syncRegexRules = async () => {
   }
   try {
     await dnr.updateDynamicRules({ removeRuleIds: cur, addRules: add });
-  } catch (_) { // awaryjnie pojedynczo (pomija tylko te, których przeglądarka nie przyjmie)
+  } catch (_) { // awaryjnie połówkami: pomija tylko reguły, których przeglądarka nie przyjmie (pojedynczo trwało to zbyt długo)
     await dnr.updateDynamicRules({ removeRuleIds: cur }).catch(() => {});
-    for (const r of add) await dnr.updateDynamicRules({ addRules: [r] }).catch(() => {});
+    const half = async (l) => {
+      if (!l.length) return;
+      try { await dnr.updateDynamicRules({ addRules: l }); }
+      catch (_) { if (l.length > 1) { const m = l.length >> 1; await half(l.slice(0, m)); await half(l.slice(m)); } }
+    };
+    await half(add);
   }
   await chrome.storage.local.set({ regexVer: ver });
 };

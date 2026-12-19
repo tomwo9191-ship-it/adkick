@@ -14,7 +14,8 @@ const ffTypes = (r) => {
     if (t.includes("ping") && !t.includes("beacon")) t.push("beacon");
   }
 };
-export function buildFirefox(SRC = path.resolve(DIR, "../dist/chrome"), OUT = path.resolve(DIR, "../dist/firefox"), updateUrl = "") {
+const ffKnows = (r) => !["responseHeaders", "excludedResponseHeaders", "topDomains", "excludedTopDomains"].some((k) => r.condition?.[k]);
+export function buildFirefox(SRC = path.resolve(DIR, "../dist/chrome"), OUT = path.resolve(DIR, "../dist/firefox"), updateUrl = process.env.FF_UPDATE_URL || "") {
   const TMP = OUT + ".tmp";
   fs.rmSync(TMP, { recursive: true, force: true });
   fs.cpSync(SRC, TMP, { recursive: true, filter: (p) => !/[\\/]_metadata([\\/]|$)/.test(p) });
@@ -32,7 +33,7 @@ export function buildFirefox(SRC = path.resolve(DIR, "../dist/chrome"), OUT = pa
     if (!fs.existsSync(f)) continue;
     const rules = JSON.parse(fs.readFileSync(f, "utf8"));
     for (const x of rules) ffTypes(x);
-    const keep = rules.filter((x) => !(x.condition && (x.condition.responseHeaders || x.condition.excludedResponseHeaders || x.condition.topDomains || x.condition.excludedTopDomains)));
+    const keep = rules.filter(ffKnows);
     fs.writeFileSync(f, JSON.stringify(keep));
   }
   // te same poprawki w regułach regex dodawanych dynamicznie
@@ -41,7 +42,7 @@ export function buildFirefox(SRC = path.resolve(DIR, "../dist/chrome"), OUT = pa
     if (n === "index.json") continue;
     const f = path.join(rx, n), rules = JSON.parse(fs.readFileSync(f, "utf8"));
     rules.forEach(ffTypes);
-    fs.writeFileSync(f, JSON.stringify(rules));
+    fs.writeFileSync(f, JSON.stringify(rules.filter(ffKnows))); // jedna nieznana reguła = Firefox odrzucał całą paczkę
   }
   fs.rmSync(OUT, { recursive: true, force: true });
   fs.renameSync(TMP, OUT);
