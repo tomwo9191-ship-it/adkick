@@ -5,6 +5,7 @@ on:
     branches: [firefox]
 permissions:
   contents: read
+  actions: read
 jobs:
   ff:
     runs-on: ubuntu-latest
@@ -14,3 +15,8 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: build/package-lock.json }
       - run: curl -fsSL https://tomwo9191-ship-it.github.io/adkick/adkick-firefox.xpi -o adkick.xpi && unzip -l adkick.xpi | grep META-INF && node build/ff-signed-test.mjs adkick.xpi
+      - name: Aktualizacja ze starej podpisanej wersji przez internet
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          gh run download 50516894719 -n github-pages -D old && mkdir -p oldsite && tar -xf old/artifact.tar -C oldsite
+          node build/ff-update-test.mjs oldsite/adkick-firefox.xpi
