@@ -69,7 +69,9 @@ export function runGuards(dir) {
   // (3.8.4: wariant w ogóle nie jest już zapamiętywany)
   check(!/ytx_variant/.test(inj), "inject.js zapamiętuje wariant zapytania YouTube (wersja 3.7/3.8.4)");
   // 3.11: YouTube pamięta jakość przez rok – zapisane 4K = przeskoki do 4 s; wtyczka ma ograniczać, nigdy wymuszać w trakcie filmu
-  check(/yt-player-quality/.test(inj) && /ytx_pqslow/.test(inj), "inject.js bez ograniczania zapisanej jakości YouTube (wersja 3.11)");
+  check(/yt-player-quality/.test(inj), "inject.js bez ograniczania zapisanej jakości YouTube (wersja 3.11)");
+  check(!/removeItem\(KEY\)|ytx_pqslow/.test(inj), "inject.js może oddać wybór jakości automatowi – minimum to Full HD (wersja 3.14)");
+  check(/yt-player-bandwidth/.test(inj) && /FLOOR/.test(inj), "inject.js bez pomiaru startowego – na nowym komputerze pierwsze 20 s filmu w 480p (wersja 3.14)");
   check(!/\.setPlaybackQuality(Range)?\(/.test(inj), "inject.js wymusza jakość w trakcie filmu – powoduje buforowanie (wersja 2.9/3.11)");
   // 3.7: samonaprawa zatrzymania filmu po przewinięciu
   check(/seekfix/.test(inj) && /playVideo\(\)/.test(inj), "inject.js bez samonaprawy pauzy po przewinięciu filmu (wersja 3.7)");

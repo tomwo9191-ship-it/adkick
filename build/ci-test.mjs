@@ -160,12 +160,12 @@ async function gate(dir) {
 async function ytTest(c) {
   const fails = [];
   await c.send("Network.setCookie", { name: "SOCS", value: "CAI", domain: ".youtube.com", path: "/", secure: true }).catch(() => {});
-  // (0) zapisana jakość (3.11): 4K → 1080p; nic + szybkie łącze → 1080p; wolne łącze → automat; niższy wybór użytkownika zostaje
+  // (0) zapisana jakość (3.11): 4K → 1080p; nic + szybkie łącze → 1080p; wolne łącze → automat; zapisana niższa → 1080p (3.14: minimum Full HD)
   try {
     const p = await openPage(c, "https://www.youtube.com/", 1500);
     const box = (o) => JSON.stringify({ data: JSON.stringify(o), expiration: Date.now() + 1e10, creation: Date.now() });
     const bad = [];
-    for (const [name, q, rate, want] of [["zapisane 4K", 2160, 13e6, 1080], ["4K bez pomiaru łącza", 2160, 0, 1080], ["brak + szybkie", 0, 13e6, 1080], ["4K + wolne", 2160, 1e6, 0], ["wybrane 480p", 480, 13e6, 480], ["brak pomiaru", 0, 0, 0]]) {
+    for (const [name, q, rate, want] of [["zapisane 4K", 2160, 13e6, 1080], ["4K bez pomiaru łącza", 2160, 0, 1080], ["brak + szybkie", 0, 13e6, 1080], ["4K + wolne łącze", 2160, 1e6, 1080], ["zapisane 480p", 480, 13e6, 1080], ["brak wszystkiego", 0, 0, 1080]]) {
       const got = await evalIn(c, p.sessionId, `(()=>{const L=localStorage;for(const k of ['yt-player-quality','yt-player-bandwidth','ytx_pq','ytx_pqslow'])L.removeItem(k);
         ${q ? `L.setItem('yt-player-quality',${JSON.stringify(box({ quality: q, previousQuality: q }))});` : ""}${rate ? `L.setItem('yt-player-bandwidth',${JSON.stringify(box({ byterate: rate }))});` : ""}
         document.dispatchEvent(new CustomEvent('yt-navigate-start'));const v=L.getItem('yt-player-quality');return v?JSON.parse(JSON.parse(v).data).quality:0})()`);
@@ -194,6 +194,13 @@ async function ytTest(c) {
       for (let i = 0; i < 80 && !played; i++) {
         await sleep(250);
         played = await evalIn(c, s, `(()=>{const v=document.querySelector('#movie_player video');return !!(v&&v.currentTime>0.5&&!/ad-showing/.test(document.getElementById('movie_player').className))})()`).catch(() => false);
+      }
+      if (played) { // minimum Full HD naprawdę w odtwarzaczu (ten film ma 1080p)
+        await sleep(4000);
+        const q = await evalIn(c, s, "(()=>{const p=document.getElementById('movie_player'),v=p.querySelector('video');return {h:v.videoHeight,q:p.getPlaybackQuality(),max:(p.getAvailableQualityLevels()||[])[0],kodek:(p.getStatsForNerds?.()||{}).codecs,vp9:localStorage.ytx_vp9,av1:localStorage.ytx_av1}})()");
+        console.log("YouTube obraz:", JSON.stringify(q));
+        if (/^(hd1080|hd1440|hd2160|highres)$/.test(q.max) && !/^(hd1080|hd1440)$/.test(q.q)) fails.push("YouTube: film poniżej Full HD (" + q.q + ")");
+        else if (/^(hd1080|hd1440|hd2160|highres)$/.test(q.max) && q.h && q.h < 1000) fails.push("YouTube: obraz na starcie poniżej Full HD (" + q.h + "p)");
       }
       console.log("YouTube", vid, "odtwarza:", played, played ? "" : await evalIn(c, s, "(()=>{const p=document.getElementById('movie_player'),v=p&&p.querySelector('video');return location.href.slice(0,90)+' | '+document.title.slice(0,50)+' | '+(v?'rs'+v.readyState+' t'+v.currentTime+' paused '+v.paused+' err '+(v.error?v.error.code:0)+' st'+(p.getPlayerState?p.getPlayerState():'?'):'brak odtwarzacza')+' | '+(document.querySelector('.ytp-error-content,#reason')?.innerText||document.body.innerText).replace(/\\s+/g,' ').slice(0,160)})()").catch((e) => e.message.slice(0, 80)));
       if (played) {
@@ -258,8 +265,16 @@ async function pickTest(c, extId) {
     await want("1111", "po przywróceniu");
     await p.done();
   } finally { srv.close(); }
-  fails.push(...(await pickSafety(c, extId)), ...(await wallTest(c)));
+  fails.push(...(await reportTest(c, extId)), ...(await pickSafety(c, extId)), ...(await wallTest(c)));
   return fails;
+}
+
+// Okienko wtyczki: „Kopiuj raport” (3.14) zbiera wersję, sprzęt i stan.
+async function reportTest(c, extId) {
+  const s = FF ? await c.extSession() : (await openPage(c, "chrome-extension://" + extId + "/popup.html", 1000)).sessionId;
+  const t = await evalIn(c, s, "(async()=>{document.getElementById('report').click();for(let i=0;i<40&&!window.__adkReport;i++)await new Promise(r=>setTimeout(r,100));return (window.__adkReport||'')+'\\n['+document.getElementById('repHint').textContent+']'})()");
+  console.log("raport z okienka:\n   " + t.split("\n").join("\n   "));
+  return /AdKick: 3\.\d+/.test(t) && /Komputer: \d/.test(t) && /Stan: włączona, zestawy reguł 1\d/.test(t) ? [] : ["okienko: raport niepełny"];
 }
 
 // Ręczne ukrywanie nie może zepsuć strony (3.13): strona z typowymi nazwami wyglądu (Tailwind), oknem z blokadą

@@ -28,8 +28,8 @@ const health = (s) => {
 const ytHealth = async () => {
   if (!/(^|\.)youtube\.com$/.test(host)) return siteHealth();
   try {
-    const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => [localStorage.getItem("ytx_health"), localStorage.getItem("ytx_q"), localStorage.getItem("ytx_av1auto"), localStorage.getItem("ytx_seek")] });
-    const [hs, qs, av1auto, sk] = r.result || [];
+    const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => [localStorage.getItem("ytx_health"), localStorage.getItem("ytx_q"), localStorage.getItem("ytx_av1auto"), localStorage.getItem("ytx_seek"), localStorage.getItem("ytx_vp9")] });
+    const [hs, qs, av1auto, sk, vp9] = r.result || [];
     const h = JSON.parse(hs || "{}");
     const q = JSON.parse(qs || "{}");
     const today = new Date().toISOString().slice(0, 10);
@@ -46,7 +46,8 @@ const ytHealth = async () => {
     }
     const k = JSON.parse(sk || "[]").sort((a, b) => a - b);
     if (k.length >= 5) el.textContent += " · przeskok na pasku: " + (k[k.length >> 1] / 1000).toFixed(1).replace(".", ",") + " s";
-    if (av1auto && Date.now() - +av1auto < 7 * 864e5) el.textContent += " · AV1 gubił klatki – używam VP9";
+    if (vp9 === "sw") el.textContent += " · lżejszy format wideo (H.264) dla tego komputera";
+    else if (av1auto && Date.now() - +av1auto < 7 * 864e5) el.textContent += " · AV1 gubił klatki – używam VP9";
     if ((v.ads || 0) > 3 && (v.ads || 0) > (v.strip || 0)) el.classList.add("warn");
   } catch (_) {}
 };
@@ -118,3 +119,44 @@ $("all").onclick = async () => {
 })();
 $("sleep").onchange = () => send({ type: "ytx-sleep-set", min: +$("sleep").value });
 $("reload").onclick = () => { chrome.tabs.reload(tab.id); window.close(); };
+// Raport do zgłoszenia: wersja, sprzęt, adres strony (bez parametrów) i pomiary YouTube. Trafia tylko do schowka –
+// wtyczka niczego nigdzie nie wysyła.
+$("report").onclick = async () => {
+  const med = (a) => (a.length ? a.slice().sort((x, y) => x - y)[a.length >> 1] : "-");
+  const out = [];
+  const add = (k, v) => out.push(k + ": " + v);
+  add("AdKick", chrome.runtime.getManifest().version + " (" + new Date().toLocaleString("pl-PL") + ")");
+  add("Przeglądarka", navigator.userAgent);
+  add("Komputer", (navigator.hardwareConcurrency || "?") + " wątków, pamięć " + (navigator.deviceMemory ? navigator.deviceMemory + (navigator.deviceMemory >= 8 ? "+" : "") + " GB" : "?") + ", ekran " + screen.width + "x" + screen.height + " x" + devicePixelRatio);
+  try { const u = new URL(tab.url); add("Strona", u.origin + u.pathname + (/(^|\.)youtube\.com$/.test(u.hostname) && u.searchParams.get("v") ? "?v=" + u.searchParams.get("v") : "")); } catch (_) { add("Strona", "-"); }
+  add("Zablokowane na karcie", $("n").textContent);
+  const st = await send({ type: "ytx-status", host });
+  add("Stan", (st.off ? "WYŁĄCZONA" : st.paused ? "wstrzymana na tej stronie" : "włączona") + ", zestawy reguł " + (st.rulesets || []).length + ", filtry " + (st.stamp ? st.stamp.version : "?"));
+  add("Ręcznie ukryte", (await getUser()).map((x) => (typeof x === "string" ? x : x.s + (x.p ? " [tylko " + x.p + "]" : ""))).join(" ;; ") || "brak");
+  try {
+    const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: "MAIN", func: () => {
+      const g = (k) => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch (_) { return localStorage.getItem(k); } };
+      const nav = performance.getEntriesByType("navigation")[0] || {};
+      const p = document.getElementById("movie_player"), v = document.querySelector("video");
+      let s = {}; try { s = p.getStatsForNerds() || {}; } catch (_) {}
+      let bw = null; try { bw = JSON.parse(JSON.parse(localStorage.getItem("yt-player-bandwidth")).data).byterate; if (localStorage.getItem("ytx_bw")) bw = +localStorage.getItem("ytx_bw"); } catch (_) {}
+      const q = v && v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : {};
+      return { dcl: Math.round(nav.domContentLoadedEventEnd || 0), load: Math.round(nav.loadEventEnd || 0), el: document.getElementsByTagName("*").length,
+        wideo: v ? v.videoWidth + "x" + v.videoHeight : "", kodek: s.codecs || "", zgubione: (q.droppedVideoFrames || 0) + "/" + (q.totalVideoFrames || 0), bufor: s.buffer_health_seconds || "",
+        mbit: bw ? Math.round(bw * 8 / 1e6) : null, q: g("ytx_q"), seek: g("ytx_seek"), av1: g("ytx_av1"), vp9: g("ytx_vp9"), h: g("ytx_health") };
+    } });
+    const d = r.result || {};
+    add("Wczytanie strony", "treść " + d.dcl + " ms, całość " + d.load + " ms, elementów " + d.el);
+    if (d.wideo) add("Film", d.wideo + ", kodek " + d.kodek + ", zgubione klatki " + d.zgubione + ", bufor " + d.bufor);
+    if (/(^|\.)youtube\.com$/.test(host)) {
+      const q = d.q || {}, k = d.seek || [];
+      add("YouTube start (ms)", "mediana " + med(q.s || []) + " | " + (q.s || []).slice(-12).join(" "));
+      add("YouTube przeskok (ms)", "mediana " + med(k) + " | " + k.slice(-12).join(" "));
+      add("YouTube inne", "łącze " + (d.mbit || "?") + " Mb/s, gubione klatki % " + ((q.d || []).slice(-8).join(" ") || "-") + ", AV1 " + (d.av1 || "?") + ", VP9 " + (d.vp9 || "?") + ", dziś " + JSON.stringify(d.h || {}));
+    }
+  } catch (_) {}
+  const t = out.join("\n");
+  try { await navigator.clipboard.writeText(t); $("repHint").textContent = "Skopiowano – wklej (Ctrl+V) w wiadomości"; }
+  catch (_) { $("repHint").textContent = "Nie udało się skopiować"; }
+  window.__adkReport = t; // dla testów
+};

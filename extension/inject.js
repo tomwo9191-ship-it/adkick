@@ -84,45 +84,49 @@
   // 0) Jakość filmu bez zbędnego czekania (3.11, zmierzone w Chrome, te same filmy na przemian).
   //    YouTube pamięta ostatnio wybraną jakość przez rok (localStorage "yt-player-quality") i stosuje ją do KAŻDEGO
   //    filmu. Wersje sprzed 2.9 wymuszały najwyższą – zostało zapisane 2160p, więc każdy przeskok na pasku pobierał
-  //    do 26 MB: 0,4–4 s zamiast 0,1–0,4 s w 1080p. Zasada: nie więcej, niż pokaże ekran (1080p, na większych 1440p).
-  //    - zapisana wyższa → obniżamy (ręczny wybór działa do końca bieżącego filmu);
-  //    - nic nie zapisane + szybkie łącze → ustawiamy 1080p/1440p (automat w oknie daje 720p, a jest tak samo szybki);
-  //    - wolne łącze, oszczędzanie danych albo przeskoki mimo to wolne → automat YouTube (na 3 dni);
-  //    - zapisana niższa = Twój wybór, nie ruszamy.
+  //    do 26 MB: 0,4–4 s zamiast 0,1–0,4 s w 1080p.
+  //    3.14, życzenie użytkownika: KAŻDY film co najmniej w Full HD. Zawsze ustawiamy tyle, ile pokaże ekran (1080p, na
+  //    większych ekranach 1440p); wtyczka nigdy nie schodzi niżej – ani przy wolnym łączu, ani na słabym komputerze
+  //    (tam zmieniamy kodek, sekcja 6). Ręczny wybór innej jakości działa do końca bieżącego filmu.
   //    Bez wywołań odtwarzacza (setPlaybackQualityRange w trakcie filmu samo powodowało buforowanie). Wyłączenie: ytx_off=quality.
   if (!off("quality")) {
-    const KEY = "yt-player-quality", MINE = "ytx_pq", SLOW = "ytx_pqslow";
-    const rd = (k) => { try { const o = JSON.parse(localStorage.getItem(k) || "null"); return o && typeof o.data === "string" ? JSON.parse(o.data) : null; } catch (_) { return null; } };
+    const KEY = "yt-player-quality";
     const max = Math.min(screen.width, screen.height) * (devicePixelRatio || 1) >= 1400 ? 1440 : 1080;
-    const tuneQuality = () => {
+    // Pierwsze sekundy filmu YouTube dobiera wg zmierzonej prędkości łącza. Na nowym komputerze pomiaru nie ma i mimo
+    // wybranego 1080p przez 17–20 s leciało 480p (zmierzone); przy znanej prędkości 1080p jest od pierwszej klatki.
+    // Dlatego brakujący albo zaniżony pomiar podnosimy do 12 Mb/s (tyle wystarcza na 1080p60).
+    const BW = "yt-player-bandwidth", FLOOR = 1.5e6;
+    const tuneBandwidth = () => {
       try {
-        const cur = rd(KEY), q = cur ? +cur.quality || 0 : 0, mine = +localStorage.getItem(MINE) || 0;
-        if (q && q < max && q !== mine) return; // niższa, wybrana przez Ciebie
-        const rate = +(rd("yt-player-bandwidth") || {}).byterate || 0; // bajty/s zmierzone przez odtwarzacz
-        const auto = navigator.connection?.saveData || (rate && rate < 3.2e6) || Date.now() - (+localStorage.getItem(SLOW) || 0) < 3 * 864e5;
-        if (auto) { if (q) localStorage.removeItem(KEY); localStorage.removeItem(MINE); return; }
-        if (!rate && !q) return; // jeszcze nieznane łącze – niech zdecyduje YouTube
-        if (q === max) { if (mine !== max) localStorage.setItem(MINE, max); return; }
+        let o = null, d = null;
+        try { o = JSON.parse(localStorage.getItem(BW)); d = JSON.parse(o.data); } catch (_) {}
+        const t = Date.now(), live = d && +o.expiration > t;
+        if (live && +d.byterate >= FLOOR) { localStorage.removeItem("ytx_bw"); return; }
+        if (live) localStorage.setItem("ytx_bw", Math.round(+d.byterate || 0)); // prawdziwy pomiar – do raportu
+        localStorage.setItem(BW, JSON.stringify({ data: JSON.stringify({ delay: 0.05, stall: 0, init: t, interruptions: [], ...(live ? d : {}), byterate: FLOOR }), expiration: live ? o.expiration : t + 30 * 864e5, creation: live ? o.creation : t }));
+      } catch (_) {}
+    };
+    const tuneQuality = () => {
+      tuneBandwidth();
+      try {
+        let q = 0;
+        try { q = +JSON.parse(JSON.parse(localStorage.getItem(KEY)).data).quality || 0; } catch (_) {}
+        if (q === max) return;
         const t = Date.now();
         localStorage.setItem(KEY, JSON.stringify({ data: JSON.stringify({ quality: max, previousQuality: max }), expiration: t + 30 * 864e5, creation: t }));
-        localStorage.setItem(MINE, max);
       } catch (_) {}
     };
     tuneQuality();
     document.addEventListener("yt-navigate-start", tuneQuality, true);
-    // Pomiar przeskoków u Ciebie: od kliknięcia w pasek do obrazu. Gdy 4 z ostatnich 6 trwały ponad 2 s → automat YouTube.
-    let sk = 0, last = [];
+    // Pomiar przeskoków u Ciebie: od kliknięcia w pasek do obrazu (okienko wtyczki i raport)
+    let sk = 0;
     document.addEventListener("seeking", (e) => { const v = e.target; if (v.tagName === "VIDEO" && !v.paused && !document.hidden && v.closest?.("#movie_player")) sk = performance.now(); }, true);
     document.addEventListener("seeked", (e) => {
       if (!sk || e.target.tagName !== "VIDEO") return;
       const ms = Math.round(performance.now() - sk); sk = 0;
       if (ms < 60) return; // było już pobrane
       performance.mark("yt-seek " + ms);
-      last = last.concat(ms).slice(-6);
-      try {
-        const h = JSON.parse(localStorage.getItem("ytx_seek") || "[]"); localStorage.setItem("ytx_seek", JSON.stringify(h.concat(ms).slice(-40)));
-        if (last.length === 6 && last.filter((x) => x > 2000).length >= 4) { last = []; localStorage.setItem(SLOW, Date.now()); tuneQuality(); }
-      } catch (_) {}
+      try { const h = JSON.parse(localStorage.getItem("ytx_seek") || "[]"); localStorage.setItem("ytx_seek", JSON.stringify(h.concat(ms).slice(-40))); } catch (_) {}
     }, true);
   }
 
@@ -346,7 +350,8 @@
   //    localStorage.ytx_av1 ("hw"/"sw"). Wyłączenie: ytx_off=codec.
   if (!off("codec")) {
     let av1 = localStorage.getItem("ytx_av1");
-    const deny = (t) => av1 === "sw" && /av01/i.test(String(t || ""));
+    let vp9 = localStorage.getItem("ytx_vp9"); // 3.14: to samo dla VP9 – starsze karty dekodują sprzętowo tylko H.264 (też 1080p)
+    const deny = (t) => (av1 === "sw" && /av01/i.test(String(t || ""))) || (vp9 === "sw" && /vp0?9/i.test(String(t || "")));
     const MC = navigator.mediaCapabilities;
     const origDI = MC && MC.decodingInfo && MC.decodingInfo.bind(MC);
     try {
@@ -362,6 +367,12 @@
     } catch (_) {}
     // 3.8.3: gdy samodostrajanie (sekcja 8) zmierzyło gubienie klatek na AV1, wymuszamy VP9 na 7 dni,
     // niezależnie od tego, co deklaruje przeglądarka.
+    const probe = (contentType) => origDI({ type: "media-source", video: { contentType, width: 1920, height: 1080, bitrate: 5e6, framerate: 30 } });
+    const slowVp9 = +localStorage.getItem("ytx_vp9auto") || 0;
+    if (slowVp9 && Date.now() - slowVp9 < 7 * 864e5) vp9 = "sw";
+    else if (origDI) Promise.all([probe('video/webm; codecs="vp09.00.40.08"'), probe('video/mp4; codecs="avc1.640028"')])
+      .then(([v, h]) => { const r = !(v.supported && v.powerEfficient) && h.supported && h.powerEfficient ? "sw" : "ok"; if (r !== vp9) { vp9 = r; try { localStorage.setItem("ytx_vp9", r); } catch (_) {} } })
+      .catch(() => {});
     const forced = +localStorage.getItem("ytx_av1auto") || 0;
     if (forced && Date.now() - forced < 7 * 864e5) av1 = "sw";
     else if (origDI) origDI({ type: "media-source", video: { contentType: 'video/mp4; codecs="av01.0.08M.08"', width: 1920, height: 1080, bitrate: 4e6, framerate: 30 } })
@@ -416,6 +427,10 @@
       if (/av01/.test(codec) && drop / tot > 0.08 && !off("codec")) {
         q.av1s = (q.av1t && Date.now() - q.av1t < 864e5 ? q.av1s || 0 : 0) + 1; q.av1t = Date.now();
         if (q.av1s >= 2) { q.av1s = 0; try { localStorage.setItem("ytx_av1auto", String(Date.now())); localStorage.setItem("ytx_av1", "sw"); } catch (_) {} }
+      }
+      if (/vp0?9/.test(codec) && drop / tot > 0.08 && !off("codec")) {
+        q.vp9s = (q.vp9t && Date.now() - q.vp9t < 864e5 ? q.vp9s || 0 : 0) + 1; q.vp9t = Date.now();
+        if (q.vp9s >= 2) { q.vp9s = 0; try { localStorage.setItem("ytx_vp9auto", String(Date.now())); localStorage.setItem("ytx_vp9", "sw"); } catch (_) {} }
       }
       saveQ(q);
     }, 30000);
