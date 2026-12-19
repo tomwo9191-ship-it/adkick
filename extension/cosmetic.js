@@ -40,7 +40,8 @@
   // Skanowanie porcjami w wolnych chwilach przeglądarki (bez długich zadań blokujących stronę)
   const queue = [];
   let qi = 0, busy = false;
-  const idle = self.requestIdleCallback || ((f) => setTimeout(() => f({ timeRemaining: () => 8 }), 1));
+  // wywołanie przez window: w Firefoksie oderwana funkcja rzuca błąd i zatrzymywała cały ten skrypt (do 3.11)
+  const idle = window.requestIdleCallback ? (f, o) => window.requestIdleCallback(f, o) : ((f) => setTimeout(() => f({ timeRemaining: () => 8 }), 1));
   const work = (dl) => {
     const until = performance.now() + Math.max(4, Math.min(12, dl.timeRemaining()));
     while (qi < queue.length) {

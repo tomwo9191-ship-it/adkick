@@ -389,7 +389,7 @@ function speedUp() {
     //  długich stron i stron, które ciągle się zmieniają.)
     const added = [];
     let queued = false;
-    const idle = self.requestIdleCallback || ((f) => setTimeout(f, 50));
+    const idle = window.requestIdleCallback ? (f, o) => window.requestIdleCallback(f, o) : ((f) => setTimeout(f, 50));
     const flushAdded = timed(() => {
       queued = false;
       if (document.hidden) { added.length = 0; return; }

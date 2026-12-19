@@ -20,7 +20,8 @@ export function buildFirefox(SRC = path.resolve(DIR, "../dist/chrome"), OUT = pa
   fs.cpSync(SRC, TMP, { recursive: true, filter: (p) => !/[\\/]_metadata([\\/]|$)/.test(p) });
   const mf = path.join(TMP, "manifest.json");
   const m = JSON.parse(fs.readFileSync(mf, "utf8"));
-  m.background = { scripts: ["background.js"] };
+  m.background = { scripts: ["background.js", "ff-badge.js"] };
+  m.permissions.push("webRequest"); // tylko do licznika blokad na ikonie (ff-badge.js)
   m.browser_specific_settings = { gecko: { id: "czysty-odtwarzacz@github", strict_min_version: "128.0", data_collection_permissions: { required: ["none"] } } }; // wtyczka nie zbiera danych (wymagana deklaracja)
   if (updateUrl) m.browser_specific_settings.gecko.update_url = updateUrl; // aktualizacje z GitHub Pages
   for (const c of m.content_scripts) delete c.match_origin_as_fallback;

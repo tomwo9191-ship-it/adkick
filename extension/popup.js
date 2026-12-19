@@ -86,7 +86,9 @@ const changed = () => { $("note").style.display = "block"; };
     const r = await chrome.declarativeNetRequest.getMatchedRules({ tabId: tab.id });
     $("n").textContent = String(r.rulesMatchedInfo.length);
   } catch (_) {
-    $("countRow").style.display = "none";
+    // Firefox: liczbę blokad trzyma licznik na ikonie (ff-badge.js)
+    const b = chrome.webRequest || !chrome.declarativeNetRequest.getMatchedRules ? await chrome.action.getBadgeText({ tabId: tab.id }).catch(() => null) : null;
+    if (b === null) $("countRow").style.display = "none"; else $("n").textContent = b || "0";
   }
   const s = await send({ type: "ytx-status", host });
   show(s);

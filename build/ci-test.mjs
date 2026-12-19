@@ -565,6 +565,7 @@ else if (mode === "ffdiag") { // Firefox: co działa, jakie błędy zgłasza –
     if (sw) {
       await step("uprawnienia", () => evalIn(c, sw, "chrome.permissions.getAll()"));
       await step("dnr", () => evalIn(c, sw, "(async()=>{const d=chrome.declarativeNetRequest;const y=await d.getDynamicRules();return {on:await d.getEnabledRulesets(),free:await d.getAvailableStaticRuleCount(),dyn:y.length,matched:!!d.getMatchedRules,regexVer:await chrome.storage.local.get('regexVer')}})()"));
+      await step("webRequest", () => evalIn(c, sw, "(()=>{window.__e={};if(!chrome.webRequest)return 'brak';chrome.webRequest.onErrorOccurred.addListener(d=>{const k=d.error+' '+d.type;__e[k]=(__e[k]||0)+1},{urls:['<all_urls>']});return 'ok'})()"));
       await step("popup", () => evalIn(c, sw, "document.body.innerText.slice(0,600)"));
     }
     for (const u of (args[1] || "https://www.wp.pl/,https://www.onet.pl/,https://github.com/,https://www.youtube.com/watch?v=dQw4w9WgXcQ").split(",")) await step(u, async () => {
@@ -573,6 +574,7 @@ else if (mode === "ffdiag") { // Firefox: co działa, jakie błędy zgłasza –
       const badge = sw ? await evalIn(c, sw, "(async()=>{const t=(await chrome.tabs.query({})).filter(x=>/^http/.test(x.url||''));return Promise.all(t.map(async x=>[x.url.slice(0,40),await chrome.action.getBadgeText({tabId:x.id})]))})()").catch((e) => e.message) : null;
       await p.done(); return { ...p.st, ...r, badge };
     });
+    if (sw) await step("webRequest błędy", () => evalIn(c, sw, "window.__e"));
     for (const [k, v] of Object.entries(errs)) console.log("sieć", k, v.length, v.slice(0, 4).join(" | "));
     console.log("błędy z wtyczki:", ext.length, [...new Set(ext)].slice(0, 25).join("\n   "));
     console.log("--- konsola Firefoksa"); console.log(fs.readFileSync(log, "utf8").split("\n").filter((l) => /czysty|moz-extension|declarativeNet|Extension|rule/i.test(l)).map((l) => l.slice(0, 260)).slice(0, 60).join("\n"));

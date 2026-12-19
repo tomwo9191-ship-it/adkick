@@ -87,9 +87,17 @@ export async function connect(url) {
   // Karta ze stroną wtyczki – odpowiednik sesji service workera (te same uprawnienia: chrome.*)
   const extSession = async () => {
     if (extPage) return extPage;
-    const { context } = await bidi("browsingContext.create", { type: "tab", background: true });
-    await bidi("browsingContext.navigate", { context, url: `moz-extension://${UUID}/popup.html`, wait: "complete" });
-    return (extPage = context);
+    // stron wtyczki nie wolno otwierać zwykłym poleceniem – otwiera je okno przeglądarki (uprawnienia systemowe)
+    const win = (await bidi("browsingContext.getTree", { "moz:scope": "chrome", maxDepth: 0 })).contexts.find((x) => /browser\.xhtml/.test(x.url));
+    if (!win) throw new Error("Firefox: brak okna przeglądarki");
+    const r = await bidi("script.evaluate", { target: { context: win.context }, awaitPromise: false, expression: `(()=>{const t=gBrowser.addTab("moz-extension://${UUID}/popup.html",{triggeringPrincipal:Services.scriptSecurityManager.getSystemPrincipal()});return t.linkedBrowser.remoteType||""})()` });
+    if (r.type === "exception") throw new Error("Firefox: " + r.exceptionDetails.text);
+    for (let i = 0; i < 50; i++) {
+      await sleep(200);
+      const t = (await bidi("browsingContext.getTree", { maxDepth: 0 })).contexts.find((x) => x.url.startsWith("moz-extension://"));
+      if (t) { await sleep(800); return (extPage = t.context); }
+    }
+    throw new Error("Firefox: strona wtyczki się nie otworzyła");
   };
   return { send, bidi, version: ses.capabilities?.browserVersion, extSession, close: () => ws.close(), on: (f) => { listeners.push(f); return () => listeners.splice(listeners.indexOf(f), 1); } };
 }
