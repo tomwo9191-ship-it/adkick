@@ -195,7 +195,7 @@ async function ytTest(c) {
         await sleep(250);
         played = await evalIn(c, s, `(()=>{const v=document.querySelector('#movie_player video');return !!(v&&v.currentTime>0.5&&!/ad-showing/.test(document.getElementById('movie_player').className))})()`).catch(() => false);
       }
-      console.log("YouTube", vid, "odtwarza:", played);
+      console.log("YouTube", vid, "odtwarza:", played, played ? "" : await evalIn(c, s, "(()=>{const p=document.getElementById('movie_player'),v=p&&p.querySelector('video');return location.href.slice(0,90)+' | '+document.title.slice(0,50)+' | '+(v?'rs'+v.readyState+' t'+v.currentTime+' paused '+v.paused+' err '+(v.error?v.error.code:0)+' st'+(p.getPlayerState?p.getPlayerState():'?'):'brak odtwarzacza')+' | '+(document.querySelector('.ytp-error-content,#reason')?.innerText||document.body.innerText).replace(/\\s+/g,' ').slice(0,160)})()").catch((e) => e.message.slice(0, 80)));
       if (played) {
         const res = await evalIn(c, s, `(async()=>{const w=(ms)=>new Promise(r=>setTimeout(r,ms));const p=document.getElementById('movie_player'),v=p.querySelector('video');const d=p.getDuration();const out=[];
           const L=window.__adkSeekLog=[];const T0=performance.now();const op=HTMLMediaElement.prototype.pause;HTMLMediaElement.prototype.pause=function(){L.push(Math.round(performance.now()-T0)+' pause() '+(new Error().stack||'').split('\\n').slice(2,16).map(x=>x.trim().replace(/https:[^ ]*\\/(\\w+\\.js)/,'$1')).join(' < '));return op.apply(this,arguments)};

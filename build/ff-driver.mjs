@@ -23,7 +23,7 @@ export async function launch(port) {
   fs.writeFileSync(path.join(dir, "user.js"), Object.entries(pref).map(([k, v]) => `user_pref(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join("\n"));
   const log = fs.openSync(path.join(dir, "stdout.txt"), "w");
   const p = spawn(FIREFOX, ["-headless", "-no-remote", "-profile", dir, "--remote-debugging-port", String(port), "--remote-allow-system-access", "about:blank"],
-    { stdio: ["ignore", log, log], env: { ...process.env, MOZ_HEADLESS_WIDTH: "1600", MOZ_HEADLESS_HEIGHT: "1000" } });
+    { stdio: ["ignore", log, log], env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: "1", MOZ_HEADLESS_WIDTH: "1600", MOZ_HEADLESS_HEIGHT: "1000" } });
   for (let i = 0; i < 100; i++) {
     if (/WebDriver BiDi listening/.test(fs.readFileSync(path.join(dir, "stdout.txt"), "utf8"))) return { proc: p, ws: `ws://127.0.0.1:${port}/session`, log: path.join(dir, "stdout.txt") };
     await sleep(200);

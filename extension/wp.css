@@ -27,3 +27,7 @@ html:has(.exit-popup-visible), body.wp-scroll-lock:has(.exit-popup-visible) { ov
 html:not([data-adk-off]), :root:not([data-adk-off]) body { background-image: none !important; }
 /* kafle "Mat. promocyjny" między zwykłymi artykułami */
 :root:not([data-adk-off]) a[class*="wp-teaser"]:has(.wp-teaser-sponsored-label) { display: none !important; }
+
+/* Okienko "Zaloguj się przez Google" w rogu (w Firefoksie to zwykła nakładka na stronie; Chrome go tak nie pokazuje).
+   Logowanie Google z menu "Zaloguj" działa dalej. */
+:root:not([data-adk-off]) body > #credential_picker_container { display: none !important; }
