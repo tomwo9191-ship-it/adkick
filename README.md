@@ -21,7 +21,7 @@ node update.mjs --force      # wynik: ../dist/chrome i ../dist/firefox
 ```
 
 ## Firefox – podpis
-Dodaj w repozytorium sekrety `AMO_JWT_ISSUER` i `AMO_JWT_SECRET` (klucze API z addons.mozilla.org →
+Dodaj w repozytorium (Settings → Secrets and variables → Actions) sekrety `AMO_JWT_ISSUER` i `AMO_JWT_SECRET` (klucze API z addons.mozilla.org →
 Developer Hub → Manage API Keys). Bez nich publikowana jest tylko wersja niepodpisana (do testów).
 
 ## Licencja
