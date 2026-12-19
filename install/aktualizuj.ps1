@@ -38,8 +38,14 @@ function Install-New {
   if (-not (Test-Path (Join-Path $New 'manifest.json'))) { return }
   if ((Get-Stamp $New) -eq (Get-Stamp $Ext)) { Remove-Item $New -Recurse -Force; return }
   New-Item -ItemType Directory -Force -Path $Ext | Out-Null
-  & robocopy $New $Ext /MIR /XF update-check.json /XD _metadata /R:2 /W:2 /NFL /NDL /NJH /NJS /NP | Out-Null
-  if ($LASTEXITCODE -ge 8) { throw "robocopy blad $LASTEXITCODE" }
+  # tuz po zamknieciu przegladarki pliki bywaja jeszcze zajete (takze przez OneDrive) - ponawiaj do 2 minut,
+  # zeby nie zostawic wtyczki podmienionej w polowie
+  for ($n = 1; $n -le 12; $n++) {
+    & robocopy $New $Ext /MIR /XF update-check.json /XD _metadata /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -lt 8) { break }
+    if ($n -eq 12) { throw "robocopy blad $LASTEXITCODE" }
+    Start-Sleep 8
+  }
   Remove-Item $New -Recurse -Force
   Write-Log ("zainstalowano wersje " + (Get-Content (Join-Path $Ext 'manifest.json') -Raw | ConvertFrom-Json).version)
 }
