@@ -49,7 +49,8 @@
 
   <section>
     <h2>Firefox (128 lub nowszy)</h2>
-    <p id="ff">Kliknij <a href="adkick-firefox.xpi">adkick-firefox.xpi</a> i potwierdź instalację. Aktualizacje przychodzą automatycznie.</p>
+    <p id="ff">Otwórz tę stronę w Firefoksie, kliknij <a href="adkick-firefox.xpi"><b>zainstaluj AdKick</b></a>, a potem „Kontynuuj instalację” i „Dodaj”. Nie potrzeba trybu dewelopera ani instalatora, aktualizacje przychodzą same. Działa na Windows, macOS i Linuksie.</p>
+    <p class="mut">Aby wtyczka działała też w oknach prywatnych: about:addons → AdKick → „Działanie w prywatnych oknach” → Zezwalaj.</p>
   </section>
 
   <section>
@@ -77,7 +78,7 @@
     document.getElementById("st").textContent = "Wersja " + j.version + " · filtry z " + d.toLocaleString("pl-PL", { dateStyle: "short", timeStyle: "short" });
   }).catch(() => {});
   fetch("adkick-firefox.xpi", { method: "HEAD" }).then((r) => {
-    if (!r.ok) document.getElementById("ff").innerHTML = 'Podpisana wersja dla Firefoksa jeszcze nie jest dostępna. Do testów: <a href="adkick-firefox-niepodpisany.zip">wersja niepodpisana</a> (about:debugging → Załaduj tymczasowy dodatek).';
+    if (!r.ok) document.getElementById("ff").innerHTML = 'Podpisana wersja dla Firefoksa jeszcze nie jest dostępna. Na próbę: pobierz <a href="adkick-firefox-niepodpisany.zip">wersję niepodpisaną</a>, w Firefoksie otwórz about:debugging#/runtime/this-firefox → „Załaduj tymczasowy dodatek” i wskaż plik (znika po zamknięciu przeglądarki).';
   }).catch(() => {});
 </script>
 </body>
