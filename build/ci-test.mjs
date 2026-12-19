@@ -155,6 +155,21 @@ async function gate(dir) {
 async function ytTest(c) {
   const fails = [];
   await c.send("Network.setCookie", { name: "SOCS", value: "CAI", domain: ".youtube.com", path: "/", secure: true }).catch(() => {});
+  // (0) zapisana jakość (3.11): 4K → 1080p; nic + szybkie łącze → 1080p; wolne łącze → automat; niższy wybór użytkownika zostaje
+  try {
+    const p = await openPage(c, "https://www.youtube.com/", 1500);
+    const box = (o) => JSON.stringify({ data: JSON.stringify(o), expiration: Date.now() + 1e10, creation: Date.now() });
+    const bad = [];
+    for (const [name, q, rate, want] of [["zapisane 4K", 2160, 13e6, 1080], ["4K bez pomiaru łącza", 2160, 0, 1080], ["brak + szybkie", 0, 13e6, 1080], ["4K + wolne", 2160, 1e6, 0], ["wybrane 480p", 480, 13e6, 480], ["brak pomiaru", 0, 0, 0]]) {
+      const got = await evalIn(c, p.sessionId, `(()=>{const L=localStorage;for(const k of ['yt-player-quality','yt-player-bandwidth','ytx_pq','ytx_pqslow'])L.removeItem(k);
+        ${q ? `L.setItem('yt-player-quality',${JSON.stringify(box({ quality: q, previousQuality: q }))});` : ""}${rate ? `L.setItem('yt-player-bandwidth',${JSON.stringify(box({ byterate: rate }))});` : ""}
+        document.dispatchEvent(new CustomEvent('yt-navigate-start'));const v=L.getItem('yt-player-quality');return v?JSON.parse(JSON.parse(v).data).quality:0})()`);
+      if (got !== want) bad.push(`${name}: ${got} zamiast ${want}`);
+    }
+    await p.done();
+    console.log("YouTube jakość:", bad.length ? bad.join(", ") : "OK (6/6)");
+    if (bad.length) fails.push("YouTube: zła jakość – " + bad.join(", "));
+  } catch (e) { console.log("YouTube jakość: pominięte", e.message.slice(0, 100)); }
   // ten sam film dwa razy: pierwsze wejście może przeładować stronę (zapis odmowy w oknie zgody YouTube)
   for (const vid of ["dQw4w9WgXcQ", "dQw4w9WgXcQ", "jNQXAC9IVRw"]) {
     const { targetId } = await c.send("Target.createTarget", { url: "about:blank" });

@@ -81,6 +81,51 @@
   };
   const GRID_URLS = ["/youtubei/v1/browse", "/youtubei/v1/next", "/youtubei/v1/search", "/youtubei/v1/guide"];
 
+  // 0) Jakość filmu bez zbędnego czekania (3.11, zmierzone w Chrome, te same filmy na przemian).
+  //    YouTube pamięta ostatnio wybraną jakość przez rok (localStorage "yt-player-quality") i stosuje ją do KAŻDEGO
+  //    filmu. Wersje sprzed 2.9 wymuszały najwyższą – zostało zapisane 2160p, więc każdy przeskok na pasku pobierał
+  //    do 26 MB: 0,4–4 s zamiast 0,1–0,4 s w 1080p. Zasada: nie więcej, niż pokaże ekran (1080p, na większych 1440p).
+  //    - zapisana wyższa → obniżamy (ręczny wybór działa do końca bieżącego filmu);
+  //    - nic nie zapisane + szybkie łącze → ustawiamy 1080p/1440p (automat w oknie daje 720p, a jest tak samo szybki);
+  //    - wolne łącze, oszczędzanie danych albo przeskoki mimo to wolne → automat YouTube (na 3 dni);
+  //    - zapisana niższa = Twój wybór, nie ruszamy.
+  //    Bez wywołań odtwarzacza (setPlaybackQualityRange w trakcie filmu samo powodowało buforowanie). Wyłączenie: ytx_off=quality.
+  if (!off("quality")) {
+    const KEY = "yt-player-quality", MINE = "ytx_pq", SLOW = "ytx_pqslow";
+    const rd = (k) => { try { const o = JSON.parse(localStorage.getItem(k) || "null"); return o && typeof o.data === "string" ? JSON.parse(o.data) : null; } catch (_) { return null; } };
+    const max = Math.min(screen.width, screen.height) * (devicePixelRatio || 1) >= 1400 ? 1440 : 1080;
+    const tuneQuality = () => {
+      try {
+        const cur = rd(KEY), q = cur ? +cur.quality || 0 : 0, mine = +localStorage.getItem(MINE) || 0;
+        if (q && q < max && q !== mine) return; // niższa, wybrana przez Ciebie
+        const rate = +(rd("yt-player-bandwidth") || {}).byterate || 0; // bajty/s zmierzone przez odtwarzacz
+        const auto = navigator.connection?.saveData || (rate && rate < 3.2e6) || Date.now() - (+localStorage.getItem(SLOW) || 0) < 3 * 864e5;
+        if (auto) { if (q) localStorage.removeItem(KEY); localStorage.removeItem(MINE); return; }
+        if (!rate && !q) return; // jeszcze nieznane łącze – niech zdecyduje YouTube
+        if (q === max) { if (mine !== max) localStorage.setItem(MINE, max); return; }
+        const t = Date.now();
+        localStorage.setItem(KEY, JSON.stringify({ data: JSON.stringify({ quality: max, previousQuality: max }), expiration: t + 30 * 864e5, creation: t }));
+        localStorage.setItem(MINE, max);
+      } catch (_) {}
+    };
+    tuneQuality();
+    document.addEventListener("yt-navigate-start", tuneQuality, true);
+    // Pomiar przeskoków u Ciebie: od kliknięcia w pasek do obrazu. Gdy 4 z ostatnich 6 trwały ponad 2 s → automat YouTube.
+    let sk = 0, last = [];
+    document.addEventListener("seeking", (e) => { const v = e.target; if (v.tagName === "VIDEO" && !v.paused && !document.hidden && v.closest?.("#movie_player")) sk = performance.now(); }, true);
+    document.addEventListener("seeked", (e) => {
+      if (!sk || e.target.tagName !== "VIDEO") return;
+      const ms = Math.round(performance.now() - sk); sk = 0;
+      if (ms < 60) return; // było już pobrane
+      performance.mark("yt-seek " + ms);
+      last = last.concat(ms).slice(-6);
+      try {
+        const h = JSON.parse(localStorage.getItem("ytx_seek") || "[]"); localStorage.setItem("ytx_seek", JSON.stringify(h.concat(ms).slice(-40)));
+        if (last.length === 6 && last.filter((x) => x > 2000).length >= 4) { last = []; localStorage.setItem(SLOW, Date.now()); tuneQuality(); }
+      } catch (_) {}
+    }, true);
+  }
+
   // 1) Pierwsze załadowanie strony (dane wbudowane w HTML)
   let initial;
   try {

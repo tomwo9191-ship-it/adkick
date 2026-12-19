@@ -28,8 +28,8 @@ const health = (s) => {
 const ytHealth = async () => {
   if (!/(^|\.)youtube\.com$/.test(host)) return siteHealth();
   try {
-    const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => [localStorage.getItem("ytx_health"), localStorage.getItem("ytx_q"), localStorage.getItem("ytx_av1auto")] });
-    const [hs, qs, av1auto] = r.result || [];
+    const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => [localStorage.getItem("ytx_health"), localStorage.getItem("ytx_q"), localStorage.getItem("ytx_av1auto"), localStorage.getItem("ytx_seek")] });
+    const [hs, qs, av1auto, sk] = r.result || [];
     const h = JSON.parse(hs || "{}");
     const q = JSON.parse(qs || "{}");
     const today = new Date().toISOString().slice(0, 10);
@@ -44,6 +44,8 @@ const ytHealth = async () => {
       el.textContent += " · start filmu: " + med.toFixed(1).replace(".", ",") + " s (" + s.length + " ost.)";
       if (med > 4) el.classList.add("warn");
     }
+    const k = JSON.parse(sk || "[]").sort((a, b) => a - b);
+    if (k.length >= 5) el.textContent += " · przeskok na pasku: " + (k[k.length >> 1] / 1000).toFixed(1).replace(".", ",") + " s";
     if (av1auto && Date.now() - +av1auto < 7 * 864e5) el.textContent += " · AV1 gubił klatki – używam VP9";
     if ((v.ads || 0) > 3 && (v.ads || 0) > (v.strip || 0)) el.classList.add("warn");
   } catch (_) {}
