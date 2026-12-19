@@ -99,6 +99,8 @@ export function runGuards(dir) {
   check(!/body > div\[class\*=" "\]:not\(\[id\]\)/.test(wide), "site-static/wp.pl.css: reguła tylko dla www.wp.pl działa na poddomenach i chowa artykuły (wersja 3.11)");
   // 3.11: wtyczka nie klika linków prowadzących na inne strony (wp.pl samo otwierało artykuł ze słowem "zamknij")
   check(/const SKIPTXT = \/\^/.test(speed) && !/safe = btn[^\n]*site\(new URL/.test(speed), "speed.js może kliknąć zwykły artykuł na wp.pl (wersja 3.11)");
+  // 3.12: oderwane requestIdleCallback rzuca w Firefoksie błąd i zatrzymywało całe ukrywanie reklam
+  check(!/self\.requestIdleCallback/.test(rd("cosmetic.js") + speed), "cosmetic.js/speed.js: self.requestIdleCallback nie działa w Firefoksie (wersja 3.12)");
   // 3.9: ręczne ukrywanie elementów
   check(/adkPicker/.test(rd("picker.js")) && /userKeys/.test(rd("cosmetic.js")) && /picker\.js/.test(rd("popup.js")), "brak ręcznego ukrywania elementów (wersja 3.9)");
   return fails;

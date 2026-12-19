@@ -74,15 +74,29 @@ jobs:
           curl -fsSL "$URL" -o /tmp/ubol.zip && mkdir -p /tmp/ubol && unzip -q /tmp/ubol.zip -d /tmp/ubol
           node build/ci-test.mjs compare dist/chrome /tmp/ubol build/test-sites.txt test-report.json
 
+      - name: Wersja Firefox po samonaprawie
+        env:
+          FF_UPDATE_URL: ${{ env.PAGES }}/firefox/updates.json
+        run: node build/firefox.mjs
+
+      - name: Test wtyczki w Firefoksie (nieudany = zostaje poprzednia wersja dla Firefoksa, Chrome publikuje się normalnie)
+        id: fftest
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          ADK_BROWSER: firefox
+        run: firefox --version && node build/ci-test.mjs ffgate dist/firefox
+
       - name: Podpis dla Firefoksa (gdy ustawione sekrety AMO_JWT_ISSUER / AMO_JWT_SECRET)
         id: ff
+        if: steps.fftest.outcome == 'success'
         env:
           AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
           AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
         run: |
           if [ -z "$AMO_JWT_ISSUER" ]; then echo "Brak kluczy AMO – pomijam podpis Firefoksa"; exit 0; fi
           npx --yes web-ext@8 sign --channel unlisted -s dist/firefox -a dist/ff-signed \
-            --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET" --timeout 900000 || { echo "::warning::Podpis Firefoksa nieudany"; exit 0; }
+            --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET" --approval-timeout 900000 || { echo "::warning::Podpis Firefoksa nieudany"; exit 0; }
           ls dist/ff-signed
 
       - name: Strona z plikami
@@ -92,7 +106,8 @@ jobs:
           VER=$(node -p "require('./dist/chrome/manifest.json').version")
           STAMP=$(node -p "require('./dist/chrome/build-stamp.json').version")
           (cd dist/chrome && zip -qr -X ../../site/adkick-chrome.zip . -x "_metadata/*")
-          (cd dist/firefox && zip -qr -X ../../site/adkick-firefox-niepodpisany.zip . -x "_metadata/*")
+          if [ "${{ steps.fftest.outcome }}" = "success" ]; then (cd dist/firefox && zip -qr -X ../../site/adkick-firefox-niepodpisany.zip . -x "_metadata/*");
+          else curl -fsSL "$PAGES/adkick-firefox-niepodpisany.zip" -o site/adkick-firefox-niepodpisany.zip || true; fi
           SHA=$(sha256sum site/adkick-chrome.zip | cut -d' ' -f1)
           node -e "require('fs').writeFileSync('site/latest.json', JSON.stringify({version:'$VER', stamp:'$STAMP', chrome:'adkick-chrome.zip', sha256:'$SHA', built:new Date().toISOString()}, null, 1))"
           for f in install/*.ps1; do sed "s|__PAGES__|$PAGES|g" "$f" > "site/$(basename "$f")"; done

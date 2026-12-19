@@ -593,7 +593,9 @@ async function ffGate(dir) {
     await msg("ytx-off", false); await st("po wyłączniku", true);
     // film YouTube osadzony na obcej stronie: zaślepka → kliknięcie → gra
     try {
-      p = await openPage(c, "https://www.w3schools.com/html/html_youtube.asp", 2500);
+      const sv = http.createServer((q, r) => { r.setHeader("content-type", "text/html; charset=utf-8"); r.end("<!doctype html><title>film</title><h1>Artykuł</h1><iframe width=640 height=360 src='https://www.youtube.com/embed/dQw4w9WgXcQ' allowfullscreen></iframe>"); });
+      await new Promise((r) => sv.listen(0, "127.0.0.1", r)); sv.unref();
+      p = await openPage(c, "http://127.0.0.1:" + sv.address().port + "/", 2500);
       const pos = await evalIn(c, p.sessionId, "(()=>{const f=[...document.querySelectorAll('iframe')].find(f=>/youtube/.test(f.getAttribute('src')||''));if(!f)return null;f.scrollIntoView({block:'center'});const r=f.getBoundingClientRect();return {fac:f.hasAttribute('srcdoc'),x:r.x+r.width/2,y:r.y+r.height/2}})()");
       if (pos) {
         await sleep(800);
@@ -604,7 +606,8 @@ async function ffGate(dir) {
         console.log("film osadzony: zaślepka", pos.fac, "po kliknięciu", JSON.stringify(v || null));
         if (!pos.fac) fails.push("osadzony film YouTube bez zaślepki"); else if (!v) fails.push("osadzony film YouTube nie otwiera się po kliknięciu");
       }
-      await p.done();
+      else fails.push("test osadzonego filmu: brak ramki");
+      await p.done(); sv.close();
     } catch (e) { console.log("film osadzony: pominięte", e.message.slice(0, 120)); }
     try { fails.push(...(await ytTest(c))); } catch (e) { console.log("YouTube test pominięty:", e.message.slice(0, 160)); }
     for (const u of ["https://www.wp.pl/", "https://www.onet.pl/", "https://www.interia.pl/"]) try { // okna zgód po przewinięciu
