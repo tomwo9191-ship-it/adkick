@@ -25,13 +25,32 @@
 
   // Domyślna odmowa (wp.css) ukrywa nieznane bloki wstawiane wprost do <body>. Wyjątek: okno, które pojawia się
   // tuż po kliknięciu lub klawiszu użytkownika i nie jest podpisane jako reklama – to jego okno, pokazujemy je.
+  // 3.13: okno "Wyłącz adblocka i zezwól na reklamy" wyskakiwało tuż po kliknięciu i korzystało z tego wyjątku – zasłaniało
+  // wp.pl i Program TV. Takie okna rozpoznajemy po treści (także gdy treść dojdzie później) i nigdy ich nie pokazujemy.
+  const WALL = /adblock|ad-block|blok(uje|ujesz|owani[ae]|er[a-z]*)\s+reklam|u[żz]ywasz\s+(programu\s+)?blok|zezw[óo]l na reklamy/i;
   {
     let acted = -1e9;
     const act = (e) => { if (e.isTrusted) acted = performance.now(); };
     for (const t of ["pointerdown", "keydown"]) addEventListener(t, act, { capture: true, passive: true });
+    const isAd = (n) => { const t = n.textContent || ""; return WALL.test(t) || /\breklama\b/i.test(t); };
+    const wall = (n) => { // okno o blokerze: niewidoczne i nieklikalne, strona pod nim działa dalej
+      if (n.hasAttribute("data-adk-wall") || getComputedStyle(n).position !== "fixed" || !WALL.test(n.textContent || "")) return false;
+      n.removeAttribute("data-adk-ok"); n.setAttribute("data-adk-wall", "");
+      return true;
+    };
+    const follow = (n) => { // okno otwarte przez użytkownika obserwujemy jeszcze chwilę – treść bywa dokładana później
+      const fo = new MutationObserver(() => { if (wall(n) || isAd(n)) { n.removeAttribute("data-adk-ok"); fo.disconnect(); } });
+      fo.observe(n, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class", "style"] });
+      setTimeout(() => fo.disconnect(), 20000);
+    };
     const bo = new MutationObserver((ms) => {
-      if (performance.now() - acted > 1500) return;
-      for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1 && /^(DIV|IMG)$/.test(n.tagName) && !/reklama/i.test(n.textContent || "")) n.setAttribute("data-adk-ok", "");
+      const mine = performance.now() - acted <= 1500;
+      for (const m of ms) for (const n of m.addedNodes) {
+        if (n.nodeType !== 1 || !/^(DIV|IMG|SECTION|ASIDE|DIALOG)$/.test(n.tagName)) continue;
+        if (wall(n)) continue;
+        if (mine && /^(DIV|IMG)$/.test(n.tagName) && !isAd(n)) n.setAttribute("data-adk-ok", "");
+        follow(n);
+      }
     });
     const on = () => { if (document.body) bo.observe(document.body, { childList: true }); };
     if (document.body) on(); else document.addEventListener("DOMContentLoaded", on, { once: true });

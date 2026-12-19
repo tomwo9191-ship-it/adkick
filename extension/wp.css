@@ -31,3 +31,5 @@ html:not([data-adk-off]), :root:not([data-adk-off]) body { background-image: non
 /* Okienko "Zaloguj się przez Google" w rogu (w Firefoksie to zwykła nakładka na stronie; Chrome go tak nie pokazuje).
    Logowanie Google z menu "Zaloguj" działa dalej. */
 :root:not([data-adk-off]) body > #credential_picker_container { display: none !important; }
+/* Okno "Wyłącz adblocka" (rozpoznaje je wpfast.js po treści) – clip-path, bo strona sprawdza, czy okno istnieje */
+:root:not([data-adk-off]) [data-adk-wall] { clip-path: inset(50%) !important; pointer-events: none !important; }

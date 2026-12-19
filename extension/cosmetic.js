@@ -98,24 +98,74 @@
       if (v && !stopped && !cached) { self.__ytxCacheMs = Math.round(performance.now()); cached = document.createElement("style"); cached.textContent = v; (document.head || document.documentElement).appendChild(cached); }
     }, () => {});
   } catch (_) {}
-  // Elementy ukryte ręcznie przez użytkownika (picker.js): "u:<strona>" = lista selektorów. Nakładane od razu
-  // z pamięci i na żywo po każdej zmianie (ukrycie / cofnięcie działa bez odświeżania strony).
-  let userStyle = null, userOff = false;
-  const userKeys = [];
-  { const l = host.toLowerCase().replace(/^www\./, "").split("."); for (let i = 0; i < Math.max(1, l.length - 1); i++) userKeys.push("u:" + l.slice(i).join(".")); }
+  // Elementy ukryte ręcznie przez użytkownika (picker.js): "u:<strona>" = lista reguł {s: selektor, p: tylko ta podstrona,
+  // o: okno nad stroną}; starsze wpisy to same selektory. Nakładane od razu z pamięci i na żywo po każdej zmianie.
+  // 3.13: reguła, która na tej stronie trafia w główną treść, jest tu pomijana (wcześniej: biała strona), a reguły
+  // z www.strona.pl nie działają na innych poddomenach.
+  const G = self.__adkSel;
+  const userKey = "u:" + host.toLowerCase().replace(/^www\./, "");
+  let userStyle = null, userOff = false, userRules = [], watching = false;
+  const bad = new Set();
+  const here = (r) => !r.p || r.p === location.pathname;
+  const paint = () => {
+    const sels = userOff ? [] : userRules.filter((r) => here(r) && !bad.has(r.s)).map((r) => r.s);
+    if (!sels.length) { if (userStyle) { userStyle.remove(); userStyle = null; } return; }
+    if (!userStyle) userStyle = document.createElement("style");
+    const css = sels.map((s) => s + "{display:none!important}").join("\n");
+    if (userStyle.textContent !== css) userStyle.textContent = css;
+    if (!userStyle.isConnected) (document.documentElement || document).appendChild(userStyle);
+  };
+  // okno ukryte, a strona pod nim dalej zablokowana (brak przewijania) – odblokuj
+  const unlock = () => {
+    const h = document.documentElement, b = document.body;
+    if (!b) return;
+    const hs = getComputedStyle(h), bs = getComputedStyle(b), L = /hidden|clip/;
+    if (!L.test(hs.overflowY) && !L.test(bs.overflowY) && bs.position !== "fixed") return;
+    h.style.setProperty("overflow", "auto", "important"); b.style.setProperty("overflow", "visible", "important");
+    if (bs.position === "fixed") { b.style.setProperty("position", "static", "important"); b.style.setProperty("width", "auto", "important"); }
+  };
+  const verify = () => {
+    if (!userRules.length || userOff || !document.body || !G) return;
+    let changed = false;
+    const all = document.body.getElementsByTagName("*").length + 1;
+    for (const r of userRules) {
+      if (!here(r)) continue;
+      let els;
+      try { els = [...document.querySelectorAll(r.s)]; } catch (_) { continue; }
+      const top = els.filter((e) => !els.some((x) => x !== e && x.contains(e)));
+      const no = els.some(G.main) || (all >= 25 && !r.o && top.reduce((n, e) => n + e.getElementsByTagName("*").length + 1, 0) / all > 0.6);
+      if (no !== bad.has(r.s)) { changed = true; if (no) bad.add(r.s); else bad.delete(r.s); }
+      if (!no && r.o && els.length) unlock();
+    }
+    if (changed) paint();
+  };
+  // sprawdzanie tylko na stronach z regułami użytkownika: po wczytaniu, przy zmianach strony i przy przejściu na inną podstronę
+  const watchUser = () => {
+    if (watching || !userRules.length) return;
+    watching = true;
+    let t = 0, path = location.pathname;
+    const soon = () => { if (!t) t = setTimeout(() => { t = 0; verify(); }, 400); };
+    const um = new MutationObserver(soon);
+    um.observe(document, { childList: true, subtree: true });
+    setTimeout(() => um.disconnect(), 30000);
+    document.addEventListener("DOMContentLoaded", verify, { once: true });
+    addEventListener("load", () => { verify(); setTimeout(verify, 2500); }, { once: true });
+    for (const ev of ["wheel", "touchmove"]) addEventListener(ev, soon, { passive: true });
+    setInterval(() => { if (!document.hidden && location.pathname !== path) { path = location.pathname; bad.clear(); paint(); verify(); setTimeout(verify, 1500); } }, 700);
+    verify();
+  };
   const userCss = () => {
     try {
-      chrome.storage.local.get(userKeys).then((o) => {
-        const sels = userOff ? [] : userKeys.flatMap((k) => (Array.isArray(o[k]) ? o[k] : []));
-        if (!sels.length) { if (userStyle) { userStyle.remove(); userStyle = null; } return; }
-        if (!userStyle) userStyle = document.createElement("style");
-        userStyle.textContent = sels.map((s) => s + "{display:none!important}").join("\n");
-        if (!userStyle.isConnected) (document.documentElement || document).appendChild(userStyle);
+      return chrome.storage.local.get(userKey).then((o) => {
+        userRules = (Array.isArray(o[userKey]) ? o[userKey] : []).map((x) => (typeof x === "string" ? { s: x } : x))
+          .filter((r) => r && r.s && (r.p || r.o || !G || !G.weak(r.s))); // stare reguły typu "trzeci blok na stronie" psuły inne podstrony
+        bad.clear(); paint(); verify(); watchUser();
       }, () => {});
     } catch (_) {}
   };
+  self.__adkUserCss = userCss;
   userCss();
-  try { chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && userKeys.some((k) => k in ch)) userCss(); }); } catch (_) {}
+  try { chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && userKey in ch) userCss(); }); } catch (_) {}
   const t0 = performance.now();
   // Czy strona jest wstrzymana przez użytkownika – prosto z pamięci, BEZ czekania na proces w tle (po włączeniu
   // komputera budzi się on nawet kilka sekund, a w tym czasie strażnicy reklam w speed.js stali bezczynnie).
@@ -127,7 +177,7 @@
   } catch (_) {}
   send({ type: "ytx-init", host, hostOnly: HOSTONLY }).then((r) => {
     self.__ytxInitMs = Math.round(performance.now() - t0); self.__ytxInitAt = Math.round(performance.now()); self.__ytxT0 = Math.round(t0); // diagnostyka: czas do wstrzyknięcia CSS
-    if (r.paused) { userOff = true; userCss(); document.documentElement.setAttribute("data-adk-off", ""); if (cached) cached.remove(); cached = 1; stopped = true; mo.disconnect(); seenI.clear(); seenC.clear(); queue.length = 0; pend = []; resolve({ paused: true }); return; }
+    if (r.paused) { userOff = true; paint(); document.documentElement.setAttribute("data-adk-off", ""); if (cached) cached.remove(); cached = 1; stopped = true; mo.disconnect(); seenI.clear(); seenC.clear(); queue.length = 0; pend = []; resolve({ paused: true }); return; }
     addStyle(r.css);
     ready = true;
     resolve({ paused: false });

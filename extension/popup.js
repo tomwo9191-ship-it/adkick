@@ -73,7 +73,7 @@ const setUser = async (l) => { if (l.length) await chrome.storage.local.set({ [u
 $("undo").onclick = async () => setUser((await getUser()).slice(0, -1));
 $("undoAll").onclick = () => setUser([]);
 $("pick").onclick = async () => {
-  try { await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["picker.js"] }); window.close(); }
+  try { await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["guard.js", "picker.js"] }); window.close(); }
   catch (_) { $("pickHint").textContent = "Na tej stronie przeglądarka nie pozwala działać wtyczkom"; $("pick").disabled = true; }
 };
 const changed = () => { $("note").style.display = "block"; };

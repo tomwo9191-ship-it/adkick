@@ -101,8 +101,11 @@ export function runGuards(dir) {
   check(/const SKIPTXT = \/\^/.test(speed) && !/safe = btn[^\n]*site\(new URL/.test(speed), "speed.js może kliknąć zwykły artykuł na wp.pl (wersja 3.11)");
   // 3.12: oderwane requestIdleCallback rzuca w Firefoksie błąd i zatrzymywało całe ukrywanie reklam
   check(!/self\.requestIdleCallback/.test(rd("cosmetic.js") + speed), "cosmetic.js/speed.js: self.requestIdleCallback nie działa w Firefoksie (wersja 3.12)");
+  // 3.13: ręczne ukrywanie nie może zrobić białej strony; okno "Wyłącz adblocka" na WP nie może korzystać z wyjątku po kliknięciu
+  check(/const main = /.test(rd("guard.js")) && csAll.some((c) => (c.js || []).join() === "guard.js,cosmetic.js") && /G\.main\(cur\)/.test(rd("picker.js")), "ręczne ukrywanie bez ochrony głównej treści strony (wersja 3.13)");
+  check(/data-adk-wall/.test(rd("wpfast.js")) && /data-adk-wall/.test(wp), "okno 'Wyłącz adblocka' na WP nie jest rozpoznawane (wersja 3.13)");
   // 3.9: ręczne ukrywanie elementów
-  check(/adkPicker/.test(rd("picker.js")) && /userKeys/.test(rd("cosmetic.js")) && /picker\.js/.test(rd("popup.js")), "brak ręcznego ukrywania elementów (wersja 3.9)");
+  check(/adkPicker/.test(rd("picker.js")) && /__adkUserCss/.test(rd("cosmetic.js")) && /picker\.js/.test(rd("popup.js")), "brak ręcznego ukrywania elementów (wersja 3.9)");
   return fails;
 }
 
