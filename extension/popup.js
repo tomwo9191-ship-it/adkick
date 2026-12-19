@@ -59,6 +59,21 @@ const siteHealth = async () => {
     el.textContent = "Ta strona: wyłączone dodatkowe szukanie reklam po etykiecie (spowalniało przewijanie) – na 7 dni";
   } catch (_) {}
 };
+// Elementy ukryte ręcznie (picker.js → storage "u:<strona>", nakłada cosmetic.js – zmiany widać od razu)
+const userKey = () => "u:" + host.toLowerCase().replace(/^www\./, "");
+const getUser = async () => { const o = await chrome.storage.local.get(userKey()); return Array.isArray(o[userKey()]) ? o[userKey()] : []; };
+const userRules = async () => {
+  const l = host ? await getUser() : [];
+  $("userRow").hidden = !l.length;
+  $("userN").textContent = "Ukryte elementy: " + l.length;
+};
+const setUser = async (l) => { if (l.length) await chrome.storage.local.set({ [userKey()]: l }); else await chrome.storage.local.remove(userKey()); await userRules(); };
+$("undo").onclick = async () => setUser((await getUser()).slice(0, -1));
+$("undoAll").onclick = () => setUser([]);
+$("pick").onclick = async () => {
+  try { await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["picker.js"] }); window.close(); }
+  catch (_) { $("pickHint").textContent = "Na tej stronie przeglądarka nie pozwala działać wtyczkom"; $("pick").disabled = true; }
+};
 const changed = () => { $("note").style.display = "block"; };
 
 (async () => {
@@ -73,6 +88,8 @@ const changed = () => { $("note").style.display = "block"; };
   }
   const s = await send({ type: "ytx-status", host });
   show(s);
+  $("pick").disabled = !/^https?:/.test(tab?.url || "") || s.off || s.paused;
+  userRules();
   health(s);
   ytHealth();
 })();

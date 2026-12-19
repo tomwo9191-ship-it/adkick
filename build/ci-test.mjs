@@ -8,6 +8,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import http from "node:http";
 
 const CHROME = process.env.CHROME_BIN || "google-chrome";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -112,6 +113,7 @@ async function gate(dir) {
         if (hasRegex && !info.regex) fails.push("reguły regex nie zostały dodane");
         console.log("zestawy:", info.on.length + "/" + want.length, "regex:", info.regex);
       }
+      fails.push(...(await pickTest(c, id)));
       // strony testowe: przynajmniej jedna musi mieć zablokowane zapytania (gdy któraś jest osiągalna)
       let reachable = 0, blocked = 0;
       for (const u of ["https://www.onet.pl/", "https://www.interia.pl/", "https://www.cnn.com/"]) {
@@ -194,6 +196,45 @@ async function ytTest(c) {
       console.log("YouTube: strona przeładowana w trakcie testu – ponawiam");
     } finally { off(); await c.send("Target.closeTarget", { targetId }).catch(() => {}); }
   }
+  return fails;
+}
+
+// Ręczne ukrywanie elementu (picker.js): strona z lokalnego serwera, prawdziwe ruchy myszą i klawisze.
+// Sprawdza: wybór → ukrycie, sąsiednie elementy zostają, działa po odświeżeniu (także przy innych losowych klasach), cofnięcie.
+async function pickTest(c, extId) {
+  const fails = [];
+  const rnd = () => "aB" + Math.random().toString(36).slice(2, 5) + "Xy9";
+  const srv = http.createServer((q, r) => { r.setHeader("content-type", "text/html; charset=utf-8");
+    r.end(`<!doctype html><title>pick</title><style>body{margin:0}div{height:90px;margin:5px}</style><main><div class="tekst ${rnd()}" id="a">Artykuł 1</div><div class="promo-box ${rnd()}" id="${"x" + Date.now()}"><b>Kup teraz</b></div><div class="tekst" id="b">Artykuł 2</div><div class="promo-box ${rnd()}">Kup drugi</div></main>`); });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  const url = `http://127.0.0.1:${srv.address().port}/`;
+  const VIS = "[...document.querySelectorAll('main>div')].map(e=>e.getClientRects().length?1:0).join('')";
+  try {
+    const p = await openPage(c, url, 1200), s = p.sessionId;
+    const key = (k, code) => Promise.all(["keyDown", "keyUp"].map((type) => c.send("Input.dispatchKeyEvent", { type, key: k, code: k, windowsVirtualKeyCode: code }, s)));
+    const pick = async (x, y, keys) => {
+      const sw = await swSession(c, extId);
+      await evalIn(c, sw, `(async()=>{const [t]=(await chrome.tabs.query({})).filter(t=>(t.url||'').startsWith(${JSON.stringify(url)}));await chrome.scripting.executeScript({target:{tabId:t.id},files:['picker.js']})})()`);
+      await sleep(300);
+      await c.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }, s);
+      await c.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 }, s);
+      await c.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 }, s);
+      await sleep(200);
+      for (const [k, code] of keys) { await key(k, code); await sleep(250); }
+    };
+    const want = async (exp, what) => { const v = await evalIn(c, s, VIS); console.log("ukrywanie ręczne:", what, v); if (v !== exp) fails.push(`ukrywanie ręczne: ${what} – widoczność ${v}, oczekiwana ${exp}`); };
+    await want("1111", "na początku");
+    await pick(30, 110, [["ArrowUp", 38], ["Enter", 13], ["Escape", 27]]); // <b> → szerzej → cały blok
+    await want("1011", "po ukryciu");
+    if (await evalIn(c, s, "document.documentElement.lastElementChild.matches('div')")) fails.push("ukrywanie ręczne: warstwa wyboru nie zniknęła po Esc");
+    await c.send("Page.reload", {}, s); await sleep(1500);
+    await want("1011", "po odświeżeniu (nowe losowe klasy)");
+    const sw = await swSession(c, extId);
+    console.log("zapis:", JSON.stringify(await evalIn(c, sw, "chrome.storage.local.get('u:127.0.0.1')")));
+    await evalIn(c, sw, "chrome.storage.local.remove('u:127.0.0.1')"); await sleep(500);
+    await want("1111", "po przywróceniu");
+    await p.done();
+  } finally { srv.close(); }
   return fails;
 }
 
@@ -414,6 +455,10 @@ const PERF_SITES = ["https://www.wp.pl/", "https://www.onet.pl/", "https://www.i
 
 const [mode, ...args] = process.argv.slice(2);
 if (mode === "gate") await gate(args[0]);
+else if (mode === "pick") { // ręczne ukrywanie elementu: node ci-test.mjs pick <ext>
+  const { proc, ws } = await launch(9339); const c = await connect(ws);
+  try { const id = await loadExt(c, args[0]); await sleep(4000); const f = await pickTest(c, id); console.log(f.length ? "NIEUDANE: " + f.join(" | ") : "Ukrywanie ręczne: OK"); if (f.length) process.exitCode = 1; } finally { c.close(); proc.kill(); }
+}
 else if (mode === "yt") { // szybki test samego YouTube: node ci-test.mjs yt <ext>
   const { proc, ws } = await launch(9331); const c = await connect(ws);
   try { if (args[0]) { await loadExt(c, args[0]); await sleep(4000); } const f = await ytTest(c); console.log(f.length ? "NIEUDANE: " + f.join(" | ") : "YouTube: OK"); } finally { c.close(); proc.kill(); }

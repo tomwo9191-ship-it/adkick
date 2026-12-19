@@ -79,6 +79,15 @@ export function runGuards(dir) {
   // 3.4: YouTube bez miniodtwarzacza
   check(/miniplayer-is-active/.test(rd("content.js")), "content.js bez zamykania miniodtwarzacza YouTube (wersja 3.4)");
   check(/ytd-consent-bump-v2-lightbox/.test(rd("content.js")), "content.js bez obsługi okna zgody YouTube, które co 100 ms pauzuje film (wersja 3.7)");
+  // 3.9: reguły dla portali – etykieta Agory oznacza też "subskrypcja", a .zpr_screening na se.pl to cała strona
+  const hosts = JSON.parse(rd("cosmetic-hosts.json") || "{}");
+  if (Object.keys(hosts).length) {
+    check(!(hosts["se.pl"] || []).includes(".zpr_screening"), "se.pl: reguła .zpr_screening ukrywa całą stronę (wersja 3.9)");
+    check(!(hosts["gazeta.pl"] || []).some((x) => /:has\(\.tile__signature--partner-name\)$/.test(x)), "gazeta.pl: ukrywane są też artykuły z subskrypcji (wersja 3.9)");
+    check((hosts["onet.pl"] || []).some((x) => /SponsoringLabel/.test(x)), "onet.pl: brak ukrywania materiałów promocyjnych (wersja 3.9)");
+  }
+  // 3.9: ręczne ukrywanie elementów
+  check(/adkPicker/.test(rd("picker.js")) && /userKeys/.test(rd("cosmetic.js")) && /picker\.js/.test(rd("popup.js")), "brak ręcznego ukrywania elementów (wersja 3.9)");
   return fails;
 }
 

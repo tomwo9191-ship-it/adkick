@@ -20,6 +20,12 @@
   button.sw[aria-checked="true"]::after { left:21px; }
   button.sw:focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
   button.sw:disabled { opacity:.4; cursor:default; }
+  button.act { flex:none; white-space:nowrap; padding:5px 10px; border:0; border-radius:5px; background:var(--acc); color:#1d1d1d; font:600 12px system-ui,"Segoe UI",sans-serif; cursor:pointer; }
+  button.act.alt { background:transparent; color:var(--fg); border:1px solid var(--line); font-weight:400; }
+  button.act:focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
+  button.act:disabled { opacity:.4; cursor:default; }
+  .acts { display:flex; flex-direction:column; gap:4px; }
+  .row[hidden] { display:none; }
   #health { padding:10px 14px 12px; border-top:1px solid var(--line); font-size:12px; color:var(--mut); }
   #health div + div { margin-top:3px; }
   #health .warn { color:var(--off); font-weight:600; }
@@ -34,6 +40,14 @@
   <div class="row">
     <div><span>Blokuj na tej stronie</span><small id="siteHint">Wyłącz, jeśli strona źle działa</small></div>
     <button class="sw" id="here" role="switch" aria-checked="true" aria-label="Blokuj na tej stronie"></button>
+  </div>
+  <div class="row" id="pickRow">
+    <div><span>Została reklama?</span><small id="pickHint">Wskaż ją na stronie, a zniknie na stałe</small></div>
+    <button class="act" id="pick">Ukryj element</button>
+  </div>
+  <div class="row" id="userRow" hidden>
+    <div><span id="userN"></span><small>Ukryte przez Ciebie na tej stronie</small></div>
+    <div class="acts"><button class="act alt" id="undo">Cofnij ostatni</button><button class="act alt" id="undoAll">Przywróć wszystko</button></div>
   </div>
   <div class="row">
     <div><span>Blokowanie wszędzie</span><small>Główny wyłącznik</small></div>

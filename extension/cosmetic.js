@@ -97,10 +97,28 @@
       if (v && !stopped && !cached) { self.__ytxCacheMs = Math.round(performance.now()); cached = document.createElement("style"); cached.textContent = v; (document.head || document.documentElement).appendChild(cached); }
     }, () => {});
   } catch (_) {}
+  // Elementy ukryte ręcznie przez użytkownika (picker.js): "u:<strona>" = lista selektorów. Nakładane od razu
+  // z pamięci i na żywo po każdej zmianie (ukrycie / cofnięcie działa bez odświeżania strony).
+  let userStyle = null, userOff = false;
+  const userKeys = [];
+  { const l = host.toLowerCase().replace(/^www\./, "").split("."); for (let i = 0; i < Math.max(1, l.length - 1); i++) userKeys.push("u:" + l.slice(i).join(".")); }
+  const userCss = () => {
+    try {
+      chrome.storage.local.get(userKeys).then((o) => {
+        const sels = userOff ? [] : userKeys.flatMap((k) => (Array.isArray(o[k]) ? o[k] : []));
+        if (!sels.length) { if (userStyle) { userStyle.remove(); userStyle = null; } return; }
+        if (!userStyle) userStyle = document.createElement("style");
+        userStyle.textContent = sels.map((s) => s + "{display:none!important}").join("\n");
+        if (!userStyle.isConnected) (document.documentElement || document).appendChild(userStyle);
+      }, () => {});
+    } catch (_) {}
+  };
+  userCss();
+  try { chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && userKeys.some((k) => k in ch)) userCss(); }); } catch (_) {}
   const t0 = performance.now();
   send({ type: "ytx-init", host, hostOnly: HOSTONLY }).then((r) => {
     self.__ytxInitMs = Math.round(performance.now() - t0); self.__ytxInitAt = Math.round(performance.now()); self.__ytxT0 = Math.round(t0); // diagnostyka: czas do wstrzyknięcia CSS
-    if (r.paused) { document.documentElement.setAttribute("data-adk-off", ""); if (cached) cached.remove(); cached = 1; stopped = true; mo.disconnect(); seenI.clear(); seenC.clear(); queue.length = 0; pend = []; resolve({ paused: true }); return; }
+    if (r.paused) { userOff = true; userCss(); document.documentElement.setAttribute("data-adk-off", ""); if (cached) cached.remove(); cached = 1; stopped = true; mo.disconnect(); seenI.clear(); seenC.clear(); queue.length = 0; pend = []; resolve({ paused: true }); return; }
     addStyle(r.css);
     ready = true;
     resolve({ paused: false });
