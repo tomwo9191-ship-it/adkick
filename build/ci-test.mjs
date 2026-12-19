@@ -551,6 +551,26 @@ const PERF_SITES = ["https://www.wp.pl/", "https://www.onet.pl/", "https://www.i
 
 const [mode, ...args] = process.argv.slice(2);
 if (mode === "gate") await gate(args[0]);
+else if (mode === "ffextra") { // reguły regex, pauza strony, ukrywanie przy ścisłym CSP
+  const { proc, ws } = await launch(9351); const c = await connect(ws);
+  try {
+    await loadExt(c, args[0]); const sw = await swSession(c);
+    for (let i = 0; i < 12; i++) { await sleep(5000); const r = await evalIn(c, sw, "(async()=>({n:(await chrome.declarativeNetRequest.getDynamicRules()).length,v:(await chrome.storage.local.get('regexVer')).regexVer||''}))()"); console.log("regex", i * 5 + 5, "s", JSON.stringify(r)); if (r.v) break; }
+    console.log("odrzucone", JSON.stringify(await evalIn(c, sw, `(async()=>{const have=new Set((await chrome.declarativeNetRequest.getDynamicRules()).map(r=>r.condition.regexFilter));const out=[];let all=0;for(const f of await fetch('/rulesets/regex/index.json').then(r=>r.json()))for(const r of await fetch('/'+f).then(r=>r.json())){all++;if(have.has(r.condition.regexFilter))continue;const s=await chrome.declarativeNetRequest.isRegexSupported({regex:r.condition.regexFilter}).catch(e=>e.message);let e='';try{await chrome.declarativeNetRequest.updateDynamicRules({addRules:[{...r,id:490000+out.length}]});e='OK'}catch(x){e=x.message}out.push([JSON.stringify(s),e.slice(0,200),JSON.stringify(r).slice(0,220)])}return {all,n:out.length,out:out.slice(0,14)}})()`), null, 1));
+    const srv = http.createServer((q, r) => { r.setHeader("content-type", "text/html; charset=utf-8"); r.setHeader("content-security-policy", "default-src 'self'; style-src 'self'"); r.end("<!doctype html><title>csp</title><main><div class='x1'>A</div><div class='x2'>B</div></main>"); });
+    await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+    await evalIn(c, sw, "chrome.storage.local.set({'u:127.0.0.1':['main > div.x2']})");
+    const p = await openPage(c, "http://127.0.0.1:" + srv.address().port + "/", 1500);
+    console.log("CSP: widoczne", await evalIn(c, p.sessionId, "[...document.querySelectorAll('main>div')].map(e=>e.getClientRects().length).join()"), "(oczekiwane 1,0)");
+    await p.done(); srv.close();
+    const st = async () => { const p = await openPage(c, "https://www.onet.pl/", 2500); const r = { blocked: p.st.blocked, off: await evalIn(c, p.sessionId, "document.documentElement.hasAttribute('data-adk-off')") }; await p.done(); return JSON.stringify(r); };
+    console.log("pauza: przed", await st());
+    await evalIn(c, sw, "chrome.runtime.sendMessage({type:'ytx-pause',host:'www.onet.pl',on:true})"); console.log("pauza: włączona", await st());
+    await evalIn(c, sw, "chrome.runtime.sendMessage({type:'ytx-pause',host:'www.onet.pl',on:false})"); console.log("pauza: wyłączona", await st());
+    await evalIn(c, sw, "chrome.runtime.sendMessage({type:'ytx-off',host:'www.onet.pl',on:true})"); console.log("wyłącznik: wtyczka stoi", await st());
+    await evalIn(c, sw, "chrome.runtime.sendMessage({type:'ytx-off',host:'www.onet.pl',on:false})"); console.log("wyłącznik: znów działa", await st());
+  } finally { c.close(); proc.kill(); }
+}
 else if (mode === "ffdiag") { // Firefox: co działa, jakie błędy zgłasza – ADK_BROWSER=firefox node ci-test.mjs ffdiag <ext>
   const { proc, ws, log } = await launch(9350); const c = await connect(ws);
   const step = async (n, f) => { try { console.log("##", n, JSON.stringify(await f())); } catch (e) { console.log("##", n, "BŁĄD", e.message.slice(0, 300)); } };
