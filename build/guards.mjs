@@ -86,6 +86,11 @@ export function runGuards(dir) {
     check(!(hosts["gazeta.pl"] || []).some((x) => /:has\(\.tile__signature--partner-name\)$/.test(x)), "gazeta.pl: ukrywane są też artykuły z subskrypcji (wersja 3.9)");
     check((hosts["onet.pl"] || []).some((x) => /SponsoringLabel/.test(x)), "onet.pl: brak ukrywania materiałów promocyjnych (wersja 3.9)");
   }
+  // 3.10: reklamy WP pierwszej wizyty (plansza, baner nad nagłówkiem, tapeta) – domyślna odmowa w CSS, bez skryptów i procesu w tle
+  check(/body > div\[class\][^{]*:not\(\[data-adk-ok\]\)/.test(wp) && /body > img\[class\]/.test(wp) && /\.wp-header-panel > div\[class\]/.test(wp), "wp.css bez domyślnej odmowy dla nieznanych bloków – plansza/baner WP widoczne na starcie (wersja 3.10)");
+  check(csAll.some((c) => (c.css || []).includes("site-static/wp.pl.css")) && csAll.some((c) => (c.css || []).includes("site-static/onet.pl.css")), "manifest: brak reguł wbudowanych dla popularnych stron (site-static) – reklamy migają, gdy proces w tle śpi (wersja 3.10)");
+  check(/get\(\{ paused: \[\], off: false \}\)/.test(rd("cosmetic.js")), "cosmetic.js: strażnicy reklam czekają na proces w tle (wersja 3.10)");
+  check(/requestAnimationFrame\(fastAdded\)/.test(speed), "speed.js: etykiety Reklama sprawdzane dopiero w wolnej chwili (wersja 3.10)");
   // 3.9: ręczne ukrywanie elementów
   check(/adkPicker/.test(rd("picker.js")) && /userKeys/.test(rd("cosmetic.js")) && /picker\.js/.test(rd("popup.js")), "brak ręcznego ukrywania elementów (wersja 3.9)");
   return fails;

@@ -50,3 +50,8 @@ demotywatory.pl###dmty-sky-right
 meteo.pl##.row:has(> .col-12 > [id^="wtg_sg_"])
 ! gazeta.pl: etykieta partnera + link poza serwisy Agory = reklama
 gazeta.pl##article.tile:has(.tile__signature--partner-name):not(:has(a[href*="gazeta.pl/"], a[href*="sport.pl/"], a[href*="wyborcza"], a[href*="wysokieobcasy.pl/"], a[href*="plotek.pl/"], a[href*="tokfm.pl/"], a[href*="edziecko.pl/"]))
+! --- 3.10: Onet – pasek i dymki zachęcające do subskrypcji (Piano); Filmweb – slider reklamowy Canal+
+onet.pl,businessinsider.com.pl,newsweek.pl,forbes.pl,komputerswiat.pl,auto-swiat.pl,fakt.pl,plejada.pl,noizz.pl,medonet.pl,ofeminin.pl,przegladsportowy.pl###mpPaywallTopBar
+onet.pl,businessinsider.com.pl,newsweek.pl,forbes.pl,komputerswiat.pl,auto-swiat.pl,fakt.pl,plejada.pl,noizz.pl,medonet.pl,ofeminin.pl,przegladsportowy.pl##.pcp-onboarding-bubble
+filmweb.pl##[class*="faCanalPlus"]
+filmweb.pl##div:has(> iframe[src*="fwcdn.pl/prt/"])

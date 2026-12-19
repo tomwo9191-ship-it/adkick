@@ -37,11 +37,10 @@ if (-not (Test-Path (Join-Path $Ext 'manifest.json'))) { throw "Nie udalo sie po
 
 # Automatyczne aktualizacje: co 3 godziny i po zalogowaniu (bez okna)
 $arg = "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$Dir\aktualizuj.ps1`""
-$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arg
+$action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\conhost.exe" -Argument "--headless $env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe $arg"  # samo -WindowStyle Hidden miga oknem terminala
 $t1 = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(10) -RepetitionInterval (New-TimeSpan -Hours 3)
 $t2 = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
-$t2.Delay = 'PT30S'  # przy logowaniu, zanim otworzysz przegladarke - wtedy mozna bezpiecznie podmienic pliki
-$set = New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfNetworkAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 20) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
+$set = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 175) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
 Register-ScheduledTask -TaskName $Task -Description 'Pobiera nowe wersje wtyczki AdKick' -Action $action -Trigger @($t1, $t2) -Settings $set -Force | Out-Null
 
 Set-Clipboard -Value $Ext

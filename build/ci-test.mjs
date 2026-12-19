@@ -138,6 +138,9 @@ async function gate(dir) {
         } catch (e) { console.log("płynność pominięta", u, e.message); }
       }
     }
+    if (id) for (const slow of [false, true]) {
+      try { fails.push(...(await firstVisit(dir, FIRST_SITES, slow, slow ? 9342 : 9341))); } catch (e) { if (/firstVisit/.test(e.message)) fails.push(e.message); else console.log("pierwsza wizyta pominięta:", e.message); }
+    }
     // znane, raz naprawione problemy nie mogą wrócić
     const { runGuards } = await import("./guards.mjs");
     fails.push(...runGuards(dir));
@@ -235,6 +238,56 @@ async function pickTest(c, extId) {
     await want("1111", "po przywróceniu");
     await p.done();
   } finally { srv.close(); }
+  return fails;
+}
+
+// PIERWSZA WIZYTA klatka po klatce (3.10): plansza na cały ekran, baner nad nagłówkiem i tapeta WP pokazują się tylko
+// raz na sesję, więc testy odwiedzające stronę ponownie ich nie widziały. Świeży profil, próbka co klatkę przez 9 s.
+// slow = proces wtyczki w tle odpowiada dopiero po 6 s (tak bywa tuż po włączeniu komputera) – reklam i tak ma nie być.
+const SAMPLER = `(()=>{if(top!==window)return;const L=window.__v=new Map();const T=()=>Math.round(performance.now());
+ const d=(x)=>x.tagName+(x.id?'#'+x.id:'')+'.'+String(x.className.baseVal??x.className).trim().split(/\\s+/).slice(0,5).join('.');
+ const vis=(x)=>{const r=x.getBoundingClientRect();if(r.width<250||r.height<60||r.bottom<=0||r.top>innerHeight)return null;if(!x.checkVisibility||!x.checkVisibility({opacityProperty:true,visibilityProperty:true}))return null;for(let y=x;y&&y!==document.body;y=y.parentElement)if(/inset\\(50%/.test(getComputedStyle(y).clipPath))return null;return r};
+ const add=(k,x,r)=>{const key=k+' '+[x,x.parentElement,x.parentElement?.parentElement,x.parentElement?.parentElement?.parentElement].filter(e=>e&&e!==document.documentElement).map(d).join(' < ');const o=L.get(key);if(o){o[1]=T();o[3]=Math.max(o[3],Math.round(r.height))}else if(L.size<80)L.set(key,[T(),T(),Math.round(r.width),Math.round(r.height),Math.round(r.top+scrollY)])};
+ const f=()=>{try{
+  if(document.body){for(const x of document.body.children){if(/SCRIPT|STYLE/.test(x.tagName))continue;const r=vis(x);if(r&&getComputedStyle(x).position==='fixed'&&r.height>innerHeight*.3)add('NAKŁADKA',x,r)}
+   for(const x of document.querySelectorAll('.wp-header-panel > div:not([class*="-"]):not([id]),body > img[class]')){const r=vis(x);if(r)add('GÓRA/TAPETA',x,r)}
+   for(const m of document.querySelectorAll('div.h-0')){const p=m.parentElement;if(!p||!/^(?=[A-Za-z]{10}$)(?=.*[A-Z])(?=.*[a-z])/.test(p.classList[0]||''))continue;const r=p&&p!==document.body&&vis(p);if(r&&r.height<1200)add('SLOT-WP',p,r)}
+   for(const i of document.querySelectorAll('iframe,ins')){const r=vis(i);if(r)add('RAMKA '+(i.src||'').slice(0,40),i,r)}
+   const w=document.createTreeWalker(document.body,4);let n;while(n=w.nextNode())if(n.data.length<30&&/^\\s*(reklama|advertisement|sponsorowane)\\s*:?\\s*$/i.test(n.data)){let p=n.parentElement;if(!p||!p.checkVisibility()||p.closest('footer,nav'))continue;for(let i=0;i<5&&p;i++,p=p.parentElement){const r=vis(p);if(r&&r.height<900){add('ETYKIETA',p,r);break}}}}
+ }catch(e){}if(T()<9000)setTimeout(()=>requestAnimationFrame(f),30)};f()})()`;
+const FIRST_SITES = ["https://www.wp.pl/", "https://www.o2.pl/", "https://www.money.pl/", "https://www.pudelek.pl/"];
+async function firstVisit(ext, sites, slow, port) {
+  let dir = path.resolve(ext);
+  if (slow) {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "adk-slow-"));
+    fs.cpSync(ext, dir, { recursive: true, filter: (p) => !/[\\/]_metadata([\\/]|$)/.test(p) });
+    const bg = path.join(dir, "background.js"), t = fs.readFileSync(bg, "utf8"), a = 'return reply(onInit(msg, sender));';
+    if (!t.includes(a)) throw new Error("firstVisit: zmieniona obsługa ytx-init w background.js – popraw test");
+    fs.writeFileSync(bg, t.replace(a, "return reply(new Promise((r) => setTimeout(r, 6000)).then(() => onInit(msg, sender)));"));
+  }
+  const { proc, ws } = await launch(port); const c = await connect(ws);
+  const fails = [];
+  try {
+    await acceptConsents(c, sites.slice(0, 1));
+    await loadExt(c, dir); await sleep(4000);
+    for (const u of sites) {
+      const { targetId } = await c.send("Target.createTarget", { url: "about:blank" });
+      const { sessionId: s } = await c.send("Target.attachToTarget", { targetId, flatten: true });
+      await c.send("Page.enable", {}, s);
+      await c.send("Emulation.setDeviceMetricsOverride", { width: 1536, height: 730, deviceScaleFactor: 1, mobile: false }, s);
+      await c.send("Page.addScriptToEvaluateOnNewDocument", { source: SAMPLER }, s);
+      await c.send("Page.navigate", { url: u }, s).catch(() => {});
+      await sleep(4000);
+      for (let i = 0; i < 4; i++) { await c.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: 700, y: 400, deltaX: 0, deltaY: 300 }, s).catch(() => {}); await sleep(400); }
+      const y = await evalIn(c, s, "Math.round(scrollY)").catch(() => -1), text = await evalIn(c, s, "document.body.innerText.length").catch(() => 0);
+      await sleep(4500);
+      const v = await evalIn(c, s, "[...(window.__v||[])]").catch(() => []);
+      console.log("pierwsza wizyta", slow ? "(proces w tle śpi)" : "", u, "przewinięto:", y, "tekst:", text, "reklamy:", v.length);
+      for (const [k, a] of v) { console.log(`   ${a[0]}–${a[1]} ms ${a[2]}x${a[3]}@${a[4]} ${k.slice(0, 200)}`); if (/^(NAKŁADKA|GÓRA|SLOT)/.test(k)) fails.push(`${u}: reklama widoczna przy pierwszej wizycie ${a[0]}–${a[1]} ms (${k.slice(0, 60)})`); }
+      if (text > 1500 && y === 0) fails.push(`${u}: strona nie przewija się przy pierwszej wizycie (ukryta plansza zostawiła blokadę)`);
+      await c.send("Target.closeTarget", { targetId }).catch(() => {});
+    }
+  } finally { c.close(); proc.kill(); }
   return fails;
 }
 
@@ -455,6 +508,12 @@ const PERF_SITES = ["https://www.wp.pl/", "https://www.onet.pl/", "https://www.i
 
 const [mode, ...args] = process.argv.slice(2);
 if (mode === "gate") await gate(args[0]);
+else if (mode === "first") { // pierwsza wizyta klatka po klatce: node ci-test.mjs first <ext> [url,…]
+  const sites = args[1] ? args[1].split(",") : FIRST_SITES, f = [];
+  for (const slow of [false, true]) f.push(...(await firstVisit(args[0], sites, slow, slow ? 9342 : 9341)));
+  console.log(f.length ? "NIEUDANE: " + f.join(" | ") : "Pierwsza wizyta: OK");
+  if (f.length) process.exit(1);
+}
 else if (mode === "pick") { // ręczne ukrywanie elementu: node ci-test.mjs pick <ext>
   const { proc, ws } = await launch(9339); const c = await connect(ws);
   try { const id = await loadExt(c, args[0]); await sleep(4000); const f = await pickTest(c, id); console.log(f.length ? "NIEUDANE: " + f.join(" | ") : "Ukrywanie ręczne: OK"); if (f.length) process.exitCode = 1; } finally { c.close(); proc.kill(); }

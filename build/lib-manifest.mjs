@@ -17,6 +17,10 @@ export function applyRegistry(extDir) {
     if (e.world !== "ISOLATED") cs.world = "MAIN"; // część scriptletów uBO działa w świecie izolowanym
     m.content_scripts.push(cs);
   }
+  // reguły najpopularniejszych stron wbudowane na stałe (działają od pierwszej klatki, bez procesu w tle)
+  const ss = path.join(extDir, "site-static", "registry.json");
+  m.content_scripts = m.content_scripts.filter((c) => !(c.css || []).some((j) => j.startsWith("site-static/")));
+  if (fs.existsSync(ss)) for (const e of JSON.parse(fs.readFileSync(ss, "utf8"))) m.content_scripts.push({ matches: e.matches, css: [e.css], run_at: "document_start", all_frames: true });
   // zestawy reguł sieciowych (podzielone na części) z rulesets/index.json
   const ri = path.join(extDir, "rulesets", "index.json");
   if (fs.existsSync(ri)) m.declarative_net_request.rule_resources = JSON.parse(fs.readFileSync(ri, "utf8"));

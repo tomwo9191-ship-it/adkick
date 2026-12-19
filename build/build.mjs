@@ -192,6 +192,36 @@ fs.writeFileSync(path.join(OUT, "cosmetic-except.json"), JSON.stringify(exOut));
   fs.writeFileSync(path.join(OUT, "yt-static.css"), [...ytSel.map((x) => pre(x) + "{display:none!important}"), ...ytProc].join("\n"));
   console.log("statyczny CSS: ogólny", always.length, "| YouTube", ytSel.length + ytProc.length);
 }
+// Najpopularniejsze strony: ich reguły wbudowane na stałe w manifest (site-static/<domena>.css) – działają od pierwszej
+// klatki także przy PIERWSZEJ wizycie i tuż po starcie komputera, gdy proces wtyczki w tle jeszcze się budzi.
+{
+  const SITES = ("wp.pl money.pl o2.pl pudelek.pl dobreprogramy.pl abczdrowie.pl autokult.pl jastrzabpost.pl parenting.pl gadzetomania.pl fotoblogia.pl " +
+    "polygamia.pl komorkomania.pl kafeteria.pl pysznosci.pl totalmoney.pl onet.pl businessinsider.com.pl fakt.pl komputerswiat.pl medonet.pl plejada.pl " +
+    "przegladsportowy.pl auto-swiat.pl newsweek.pl noizz.pl ofeminin.pl forbes.pl interia.pl pomponik.pl smaker.pl gazeta.pl sport.pl wyborcza.pl edziecko.pl " +
+    "plotek.pl moto.pl tokfm.pl tvn24.pl tvp.info polsatnews.pl rmf24.pl radiozet.pl se.pl eska.pl rp.pl wprost.pl dorzeczy.pl niezalezna.pl naszemiasto.pl " +
+    "filmweb.pl cda.pl wykop.pl kwejk.pl demotywatory.pl joemonster.org spidersweb.pl antyweb.pl benchmark.pl chip.pl ithardware.pl purepc.pl ceneo.pl allegro.pl " +
+    "olx.pl otomoto.pl otodom.pl pepper.pl meteo.pl reddit.com facebook.com x.com google.com google.pl bing.com twitch.tv imdb.com fandom.com").split(" ");
+  const pre = (sel) => (/^(html|:root)\b/i.test(sel) ? sel : ":root:not([data-adk-off]) " + sel);
+  const EXT = /:(-abp-[a-z-]+|has-text|contains|matches-css(-before|-after)?|xpath|upward|nth-ancestor|remove|matches-attr|matches-property|matches-path|min-text-length|watch-attr|others|if|if-not|scope)\b|\{\s*remove\s*:/;
+  const dir = path.join(OUT, "site-static");
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  const reg = [];
+  let kb = 0;
+  for (const d of SITES) {
+    const ks = [d, "www." + d];
+    const ex = new Set(ks.flatMap((k) => [...(except[k] || [])]));
+    const sel = [...new Set(ks.flatMap((k) => [...(hosts[k] || [])]))].filter((x) => !ex.has(x));
+    const pr = [...new Set(ks.flatMap((k) => [...(proc[k] || [])]))].map((r) => r.replace(/:-abp-has\(/g, ":has(")).filter((r) => !EXT.test(r));
+    if (!sel.length && !pr.length) continue;
+    const css = [...sel.map((x) => pre(x) + "{display:none!important}"), ...pr.map(pre)].join("\n");
+    fs.writeFileSync(path.join(dir, d + ".css"), css);
+    kb += css.length / 1024;
+    reg.push({ matches: ["*://" + d + "/*", "*://*." + d + "/*"], css: "site-static/" + d + ".css" });
+  }
+  fs.writeFileSync(path.join(dir, "registry.json"), JSON.stringify(reg));
+  console.log("kosmetyka wbudowana: stron", reg.length, "KB", Math.round(kb));
+}
 console.log("kosmetyka: w indeksie:", nIdx, "| zawsze:", always.length, "| domen:", Object.keys(hostsOut).length, "| wyjątków dla domen:", Object.keys(exOut).length);
 
 // ---------- Reguły YouTube z list uBO (aktualizowane codziennie przez update.mjs) ----------

@@ -116,6 +116,14 @@
   userCss();
   try { chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && userKeys.some((k) => k in ch)) userCss(); }); } catch (_) {}
   const t0 = performance.now();
+  // Czy strona jest wstrzymana przez użytkownika – prosto z pamięci, BEZ czekania na proces w tle (po włączeniu
+  // komputera budzi się on nawet kilka sekund, a w tym czasie strażnicy reklam w speed.js stali bezczynnie).
+  try {
+    chrome.storage.local.get({ paused: [], off: false }).then((s) => {
+      const h = host.toLowerCase();
+      if (!s.off && !s.paused.some((p) => h === p || h.endsWith("." + p))) resolve({ paused: false });
+    }, () => {});
+  } catch (_) {}
   send({ type: "ytx-init", host, hostOnly: HOSTONLY }).then((r) => {
     self.__ytxInitMs = Math.round(performance.now() - t0); self.__ytxInitAt = Math.round(performance.now()); self.__ytxT0 = Math.round(t0); // diagnostyka: czas do wstrzyknięcia CSS
     if (r.paused) { userOff = true; userCss(); document.documentElement.setAttribute("data-adk-off", ""); if (cached) cached.remove(); cached = 1; stopped = true; mo.disconnect(); seenI.clear(); seenC.clear(); queue.length = 0; pend = []; resolve({ paused: true }); return; }

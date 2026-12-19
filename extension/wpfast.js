@@ -23,6 +23,20 @@
       .observe(document.documentElement, { childList: true, subtree: true });
   }
 
+  // Domyślna odmowa (wp.css) ukrywa nieznane bloki wstawiane wprost do <body>. Wyjątek: okno, które pojawia się
+  // tuż po kliknięciu lub klawiszu użytkownika i nie jest podpisane jako reklama – to jego okno, pokazujemy je.
+  {
+    let acted = -1e9;
+    const act = (e) => { if (e.isTrusted) acted = performance.now(); };
+    for (const t of ["pointerdown", "keydown"]) addEventListener(t, act, { capture: true, passive: true });
+    const bo = new MutationObserver((ms) => {
+      if (performance.now() - acted > 1500) return;
+      for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1 && /^(DIV|IMG)$/.test(n.tagName) && !/reklama/i.test(n.textContent || "")) n.setAttribute("data-adk-ok", "");
+    });
+    const on = () => { if (document.body) bo.observe(document.body, { childList: true }); };
+    if (document.body) on(); else document.addEventListener("DOMContentLoaded", on, { once: true });
+  }
+
   // Okno zgód WP ("Cenimy Twoją prywatność", pojawia się też dopiero po przewinięciu strony):
   // od razu niewidoczne, a w tle "Ustawienia zaawansowane" → "Zapisz" bez zmieniania przełączników
   // (zgody nieobowiązkowe są tam domyślnie wyłączone). WP zapamiętuje decyzję – okno nie wraca.

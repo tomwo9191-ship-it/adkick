@@ -14,3 +14,16 @@ div:has(> .wp-native-regular-teaser) > .wp-teaser-regular { display: flex !impor
 /* okno "Zanim wyjdziesz… / Może jeszcze jeden artykuł?" przy zbliżeniu kursora do krawędzi + jego blokada przewijania */
 .exit-popup, [data-exit-popup] { display: none !important; }
 html:has(.exit-popup-visible), body.wp-scroll-lock:has(.exit-popup-visible) { overflow: auto !important; }
+/* 3.9.1: DOMYŚLNA ODMOWA. Reklamy WP (plansza na cały ekran, baner nad nagłówkiem, tapeta po bokach) mają nazwy klas
+   losowane przy każdym wczytaniu – nie da się ich wymienić z nazwy. Prawdziwe elementy strony mają tu stałe id albo
+   nazwy z myślnikiem (wp-header, header-scroll-observer…). Wszystko inne w tych miejscach jest niewidoczne od pierwszej
+   klatki – bez skryptów i bez czekania na wtyczkę w tle. Sprawdzone na 14 portalach WP: pasują tylko reklamy.
+   Plansza: clip-path zamiast display:none – strona sama odlicza i ją usuwa, a testy blokady widzą normalny rozmiar.
+   [data-adk-ok] nadaje wpfast.js oknom otwartym przez użytkownika (kliknięcie/klawisz). */
+:root:not([data-adk-off]) body > div[class]:not([class=""]):not([id]):not([class*="-"]):not([data-adk-ok]),
+:root:not([data-adk-off]) body > img[class]:not([class=""]):not([class*="-"]):not([data-adk-ok]) { clip-path: inset(50%) !important; pointer-events: none !important; }
+:root:not([data-adk-off]) body > div[class]:not([class=""]):not([id]):not([class*="-"]):has(> div.h-0),
+:root:not([data-adk-off]) .wp-header-panel > div[class]:not([class=""]):not([id]):not([class*="-"]) { display: none !important; }
+html:not([data-adk-off]), :root:not([data-adk-off]) body { background-image: none !important; }
+/* kafle "Mat. promocyjny" między zwykłymi artykułami */
+:root:not([data-adk-off]) a[class*="wp-teaser"]:has(.wp-teaser-sponsored-label) { display: none !important; }

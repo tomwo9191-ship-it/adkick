@@ -395,6 +395,18 @@ function speedUp() {
       for (const n of roots) if (n.isConnected) gather(n, c);
       if (c.length || retry.size) run(c);
     });
+    // Nowe fragmenty: najpierw szybkie sprawdzenie (do 4 ms) w TEJ SAMEJ klatce, przed wyświetleniem – reklama z etykietą
+    // nie zdąży mignąć. Reszta i ponowienia – w wolnej chwili, jak dotąd.
+    let fast = false;
+    const fastAdded = timed(() => {
+      fast = false;
+      const c = [], t0 = performance.now();
+      let i = 0;
+      while (i < added.length && performance.now() - t0 < 4) { const n = added[i++]; if (n.isConnected) gather(n, c); }
+      added.splice(0, i);
+      for (const el of c) if (!checkLabel(el)) retry.add(el);
+      if (!queued && (added.length || retry.size)) { queued = true; idle(flushAdded, { timeout: 400 }); }
+    });
     new MutationObserver((muts) => {
       for (const m of muts) {
         for (const n of m.addedNodes) {
@@ -403,8 +415,16 @@ function speedUp() {
         }
       }
       if (added.length > 5000) added.splice(0, added.length - 5000);
-      if (!queued && added.length) { queued = true; idle(flushAdded, { timeout: 400 }); }
+      if (!fast && added.length) { fast = true; requestAnimationFrame(fastAdded); }
     }).observe(document.documentElement, { childList: true, subtree: true });
+    // obraz/ramka właśnie się wczytały: etykieta "Reklama" czekająca w tym samym bloku jest sprawdzana przed wyświetleniem
+    document.addEventListener("load", (e) => {
+      const t = e.target;
+      if (!retry.size || !t || !/^(IMG|IFRAME)$/.test(t.tagName)) return;
+      const near = [];
+      for (const el of retry) { let p = el; for (let i = 0; i < 7 && p; i++, p = p.parentElement) if (p.contains(t)) { near.push(el); break; } }
+      if (near.length) requestAnimationFrame(timed(() => { for (const el of near) if (checkLabel(el)) retry.delete(el); }));
+    }, true);
     // WP: tapeta reklamowa w tle strony (duży obraz tła na całą szerokość w górnych warstwach strony)
     const wallpaper = () => {
       for (const e of document.querySelectorAll("html, body, body > *, body > * > *, body > * > * > *")) {
