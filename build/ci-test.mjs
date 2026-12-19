@@ -237,7 +237,7 @@ async function pickTest(c, extId) {
     const key = (k, code) => Promise.all(["keyDown", "keyUp"].map((type) => c.send("Input.dispatchKeyEvent", { type, key: k, code: k, windowsVirtualKeyCode: code }, s)));
     const pick = async (x, y, keys) => {
       const sw = await swSession(c, extId);
-      await evalIn(c, sw, `(async()=>{const [t]=(await chrome.tabs.query({})).filter(t=>(t.url||'').startsWith(${JSON.stringify(url)}));await chrome.scripting.executeScript({target:{tabId:t.id},files:['picker.js']})})()`);
+      await evalIn(c, sw, `(async()=>{const [t]=(await chrome.tabs.query({})).filter(t=>(t.url||'').startsWith(${JSON.stringify(url)}));await chrome.scripting.executeScript({target:{tabId:t.id},files:['guard.js','picker.js']})})()`);
       await sleep(300);
       await c.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }, s);
       await c.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 }, s);
@@ -258,6 +258,87 @@ async function pickTest(c, extId) {
     await want("1111", "po przywróceniu");
     await p.done();
   } finally { srv.close(); }
+  fails.push(...(await pickSafety(c, extId)), ...(await wallTest(c)));
+  return fails;
+}
+
+// Ręczne ukrywanie nie może zepsuć strony (3.13): strona z typowymi nazwami wyglądu (Tailwind), oknem z blokadą
+// przewijania i starymi, błędnymi regułami z poprzednich wersji.
+async function pickSafety(c, extId) {
+  const fails = [];
+  const arts = (n) => Array.from({ length: n }, (_, i) => `<article class="flex w-full p-4"><h3 class="text-lg">Tytuł ${i}</h3><p>Treść artykułu numer ${i}, kilka zwykłych zdań, żeby było co czytać na tej stronie.</p></article>`).join("");
+  const srv = http.createServer((q, r) => { r.setHeader("content-type", "text/html; charset=utf-8");
+    const okno = q.url.startsWith("/okno");
+    r.end(`<!doctype html><title>safe</title><style>body{margin:0}article{height:60px;overflow:hidden}.kupdzis{height:100px;background:#fcc}.tlo{position:fixed;inset:0;background:rgba(0,0,0,.6)}.okno{position:fixed;inset:0;display:flex}.okno>div{margin:auto;width:600px;height:400px;background:#fff}</style>
+      <body${okno ? ' style="overflow:hidden"' : ""}><div class="flex w-full" id="h1x"><button onclick="window.klik=(window.klik||0)+1" style="width:300px;height:40px">menu</button></div>
+      ${q.url === "/inna" ? "" : '<div class="flex w-full"><div class="kupdzis">Kup teraz</div></div>'}<div class="flex w-full"><div class="relative w-full">${arts(30)}</div></div><div class="flex w-full"><i>stopka</i></div>
+      ${okno ? '<div class="tlo"></div><div class="okno"><div><b>Wyłącz coś tam</b><p>Zaakceptuj albo wyjdź z tej strony, inaczej nie poczytasz.</p></div></div>' : ""}`); });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const sw = await swSession(c, extId), KEY = "u:127.0.0.1";
+  const ok = (cond, what) => { console.log("bezpieczne ukrywanie:", what, cond ? "OK" : "ŹLE"); if (!cond) fails.push("ręczne ukrywanie: " + what); };
+  const click = async (s, x, y) => { for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await c.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: type === "mouseMoved" ? 0 : 1 }, s); await sleep(250); };
+  const key = async (s, k, code) => { for (const type of ["keyDown", "keyUp"]) await c.send("Input.dispatchKeyEvent", { type, key: k, code: k, windowsVirtualKeyCode: code }, s); await sleep(500); };
+  const pick = async (url) => { await evalIn(c, sw, `(async()=>{const [t]=(await chrome.tabs.query({})).filter(t=>(t.url||'').startsWith(${JSON.stringify(url)}));await chrome.scripting.executeScript({target:{tabId:t.id},files:['guard.js','picker.js']})})()`); await sleep(300); };
+  const ART = "[...document.querySelectorAll('article')].filter(e=>e.getClientRects().length).length", AD = "(()=>{const e=document.querySelector('.kupdzis');return e?e.getClientRects().length:-1})()";
+  try {
+    // stare reguły: "trzeci blok na stronie" i cała treść – strona ma zostać cała
+    await evalIn(c, sw, `chrome.storage.local.set({'${KEY}':['body > div:nth-of-type(3)','body > div.flex.w-full:nth-of-type(3)',{s:'div.relative'},{s:'body > div'}]})`);
+    let p = await openPage(c, base + "/stara", 2000);
+    ok((await evalIn(c, p.sessionId, ART)) === 30, "stare, błędne reguły nie robią białej strony");
+    await p.done(); await evalIn(c, sw, `chrome.storage.local.remove('${KEY}')`);
+    // próba ukrycia głównej treści
+    p = await openPage(c, base + "/a", 1200); let s = p.sessionId;
+    await pick(base + "/a"); await click(s, 600, 400);
+    for (let i = 0; i < 4; i++) await key(s, "ArrowUp", 38);
+    await key(s, "Enter", 13);
+    ok((await evalIn(c, s, ART)) === 30, "głównej treści nie da się ukryć");
+    await key(s, "Escape", 27);
+    // ukrycie reklamy: znika, a strona działa od razu, bez zamykania okienka
+    await pick(base + "/a"); await click(s, 20, 90); await key(s, "ArrowUp", 38); await key(s, "Enter", 13);
+    ok((await evalIn(c, s, AD)) === 0, "reklama ukryta");
+    await click(s, 20, 20);
+    ok((await evalIn(c, s, "window.klik||0")) === 1, "po ukryciu strona reaguje na kliknięcia");
+    console.log("   zapis:", JSON.stringify(await evalIn(c, sw, `chrome.storage.local.get('${KEY}')`)));
+    await p.done();
+    p = await openPage(c, base + "/inna", 1500);
+    ok((await evalIn(c, p.sessionId, ART)) === 30, "reguła nie psuje innej podstrony");
+    await p.done(); await evalIn(c, sw, `chrome.storage.local.remove('${KEY}')`);
+    // okno nad stroną: znika razem z przyciemnieniem i blokadą przewijania, także po odświeżeniu
+    p = await openPage(c, base + "/okno", 1200); s = p.sessionId;
+    const st = "JSON.stringify({okno:document.querySelector('.okno').getClientRects().length,tlo:document.querySelector('.tlo').getClientRects().length,y:(scrollTo(0,300),Math.round(scrollY)),art:" + ART + "})";
+    await pick(base + "/okno"); await click(s, 800, 450); await key(s, "Enter", 13); await sleep(500);
+    let r = await evalIn(c, s, st); ok(r === '{"okno":0,"tlo":0,"y":300,"art":30}', "okno ukryte, strona odblokowana " + r);
+    await c.send("Page.reload", {}, s); await sleep(2500);
+    r = await evalIn(c, s, st); ok(r === '{"okno":0,"tlo":0,"y":300,"art":30}', "okno ukryte po odświeżeniu " + r);
+    await p.done();
+  } finally { srv.close(); await evalIn(c, sw, `chrome.storage.local.remove('${KEY}')`).catch(() => {}); }
+  return fails;
+}
+
+// Okno "Wyłącz adblocka i zezwól na reklamy" (wp.pl, Program TV): wywołujemy je kodem strony, także tuż po kliknięciu
+// użytkownika (tak przechodziło do 3.12), oraz w postaci ogólnej, gdyby WP zmieniło swój kod.
+async function wallTest(c) {
+  const fails = [];
+  const SEEN = "[...document.querySelectorAll('body *')].filter(e=>{const s=getComputedStyle(e);if(s.position!=='fixed'||!e.getClientRects().length||e.getBoundingClientRect().height<innerHeight*.5||!/adblock/i.test(e.textContent))return false;for(let x=e;x;x=x.parentElement)if(/inset\\(50%/.test(getComputedStyle(x).clipPath)||getComputedStyle(x).visibility==='hidden')return false;return true}).length";
+  const REAL = "(async()=>{const q=self.webpackChunkwpjslib_gofer||self.webpackChunkwpjslib_sgap;if(!q)return 'brak kodu WP';let r;q.push([['adk'+Math.random()],{},x=>{r=x}]);return Promise.race([r.e(478).then(()=>{r(7035).default(false,false,false,()=>{},()=>{});return 'okno WP'}),new Promise(y=>setTimeout(()=>y('brak odpowiedzi'),4000))])})()";
+  const FAKE = "(()=>{const st=document.createElement('style');st.textContent='.qz7kd3a{position:fixed;top:0;left:-200px;right:-200px;bottom:0;z-index:2147483000;background:rgba(100,100,100,.7);display:block!important}';document.head.appendChild(st);const d=document.createElement('div');document.body.appendChild(d);d.className='qz7kd3a';setTimeout(()=>{d.innerHTML='<div style=\"width:600px;margin:100px auto;background:#fff\"><h1>Wyłącz adblocka i zezwól na reklamy</h1><p>Odśwież stronę. Gotowe!</p></div>'},200);return 'okno testowe'})()";
+  for (const u of ["https://www.wp.pl/", "https://tv.wp.pl/"]) {
+    let p;
+    try {
+      p = await openPage(c, u, 4000);
+      for (const code of [REAL, FAKE]) {
+        for (const type of ["mousePressed", "mouseReleased"]) await c.send("Input.dispatchMouseEvent", { type, x: 3, y: 500, button: "left", clickCount: 1 }, p.sessionId);
+        const how = await evalIn(c, p.sessionId, code).catch((e) => e.message.slice(0, 60));
+        await sleep(1500);
+        const n = await evalIn(c, p.sessionId, SEEN), y = await evalIn(c, p.sessionId, "(()=>{scrollTo(0,500);return Math.round(scrollY)})()");
+        console.log("okno o adblocku", u, how, "widoczne:", n, "przewijanie:", y);
+        if (n) fails.push(u + ": widoczne okno 'Wyłącz adblocka' (" + how + ")");
+        if (y < 100) fails.push(u + ": strona zablokowana po oknie o adblocku");
+      }
+    } catch (e) { console.log("okno o adblocku pominięte", u, e.message.slice(0, 100)); }
+    if (p) await p.done();
+  }
   return fails;
 }
 
