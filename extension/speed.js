@@ -184,7 +184,8 @@ function speedUp() {
   if (window.top === window && /(^|\.)(wp|money|o2|pudelek|abczdrowie|dobreprogramy|parenting|fotoblogia|kafeteria|polygamia|gadzetomania|autokult|jastrzabpost|komorkomania|pysznosci|wawalove|totalmoney)\.pl$/.test(location.hostname)) {
     const done = new WeakSet();
     const XP = "//*[not(self::script or self::style or self::noscript or self::template)][contains(text(),'rzekierowanie za')]";
-    const SKIPTXT = /przejd[źz]\s*(teraz|do (serwisu|strony))|pomi[ńn]|zamknij/i;
+    // Cały napis przycisku, nie fragment: "zamknij" w nagłówku ("Przed świętami zamknij okna") otwierało artykuł (do 3.10)
+    const SKIPTXT = /^\s*(przejd[źz]\s*(teraz|do\s+(serwisu|strony))|pomi[ńn](\s+reklam[ęe])?|zamknij(\s+reklam[ęe])?)\s*[×✕x›>»]*\s*$/i;
     const find = () => {
       const r = document.evaluate(XP, document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
       for (let i = 0; i < r.snapshotLength; i++) { const n = r.snapshotItem(i); if (!done.has(n) && n.getClientRects().length) return n; }
@@ -215,10 +216,11 @@ function speedUp() {
       let box = t, btn = null;
       for (let i = 0; i < 6 && box && !btn; i++) {
         box = box.parentElement;
+        if (box && (box === document.body || box.querySelector("main,article,#app-content,#site-header"))) { box = null; break; } // to już cała strona, nie plansza
         btn = box && [...box.querySelectorAll("a,button,[role=button]")].find((b) => SKIPTXT.test(b.textContent || ""));
       }
       const href = btn && btn.tagName === "A" ? btn.getAttribute("href") || "" : "";
-      const safe = btn && (!href || href.startsWith("#") || href.startsWith("javascript") || site(new URL(href, location.href).hostname) === site(location.hostname));
+      const safe = btn && (!href || href.startsWith("#") || href.startsWith("javascript")); // nigdy link prowadzący na inną stronę
       log(t, btn ? (safe ? "klik" : "obcy-link") : "brak-przycisku");
       if (safe) btn.click();
       setTimeout(() => {

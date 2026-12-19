@@ -209,15 +209,18 @@ fs.writeFileSync(path.join(OUT, "cosmetic-except.json"), JSON.stringify(exOut));
   const reg = [];
   let kb = 0;
   for (const d of SITES) {
-    const ks = [d, "www." + d];
-    const ex = new Set(ks.flatMap((k) => [...(except[k] || [])]));
-    const sel = [...new Set(ks.flatMap((k) => [...(hosts[k] || [])]))].filter((x) => !ex.has(x));
-    const pr = [...new Set(ks.flatMap((k) => [...(proc[k] || [])]))].map((r) => r.replace(/:-abp-has\(/g, ":has(")).filter((r) => !EXT.test(r));
-    if (!sel.length && !pr.length) continue;
-    const css = [...sel.map((x) => pre(x) + "{display:none!important}"), ...pr.map(pre)].join("\n");
-    fs.writeFileSync(path.join(dir, d + ".css"), css);
-    kb += css.length / 1024;
-    reg.push({ matches: ["*://" + d + "/*", "*://*." + d + "/*"], css: "site-static/" + d + ".css" });
+    // Reguły dla "www.<strona>" NIE mogą działać na poddomenach: wersja 3.10 chowała tak całe artykuły na kobieta.wp.pl itd.
+    // Wyjątki z dowolnej poddomeny wyłączają regułę ze stałego CSS (nakłada ją wtedy proces w tle, który zna adres).
+    const ex = new Set(Object.keys(except).filter((k) => k === d || k.endsWith("." + d)).flatMap((k) => [...except[k]]));
+    for (const [k, file, matches] of [[d, d, ["*://" + d + "/*", "*://*." + d + "/*"]], ["www." + d, "www." + d, ["*://www." + d + "/*"]]]) {
+      const sel = [...(hosts[k] || [])].filter((x) => !ex.has(x));
+      const pr = [...(proc[k] || [])].map((r) => r.replace(/:-abp-has\(/g, ":has(")).filter((r) => !EXT.test(r));
+      if (!sel.length && !pr.length) continue;
+      const css = [...sel.map((x) => pre(x) + "{display:none!important}"), ...pr.map(pre)].join("\n");
+      fs.writeFileSync(path.join(dir, file + ".css"), css);
+      kb += css.length / 1024;
+      reg.push({ matches, css: "site-static/" + file + ".css" });
+    }
   }
   fs.writeFileSync(path.join(dir, "registry.json"), JSON.stringify(reg));
   console.log("kosmetyka wbudowana: stron", reg.length, "KB", Math.round(kb));

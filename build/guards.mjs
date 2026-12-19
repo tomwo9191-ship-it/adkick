@@ -94,6 +94,11 @@ export function runGuards(dir) {
   check(csAll.some((c) => (c.css || []).includes("site-static/wp.pl.css")) && csAll.some((c) => (c.css || []).includes("site-static/onet.pl.css")), "manifest: brak reguł wbudowanych dla popularnych stron (site-static) – reklamy migają, gdy proces w tle śpi (wersja 3.10)");
   check(/get\(\{ paused: \[\], off: false \}\)/.test(rd("cosmetic.js")), "cosmetic.js: strażnicy reklam czekają na proces w tle (wersja 3.10)");
   check(/requestAnimationFrame\(fastAdded\)/.test(speed), "speed.js: etykiety Reklama sprawdzane dopiero w wolnej chwili (wersja 3.10)");
+  // 3.11: reguły "www.<strona>" nie mogą trafić na poddomeny (3.10: puste artykuły na kobieta.wp.pl, informacje.wp.pl…)
+  const wide = rd("site-static/wp.pl.css");
+  check(!/body > div\[class\*=" "\]:not\(\[id\]\)/.test(wide), "site-static/wp.pl.css: reguła tylko dla www.wp.pl działa na poddomenach i chowa artykuły (wersja 3.11)");
+  // 3.11: wtyczka nie klika linków prowadzących na inne strony (wp.pl samo otwierało artykuł ze słowem "zamknij")
+  check(/const SKIPTXT = \/\^/.test(speed) && !/safe = btn[^\n]*site\(new URL/.test(speed), "speed.js może kliknąć zwykły artykuł na wp.pl (wersja 3.11)");
   // 3.9: ręczne ukrywanie elementów
   check(/adkPicker/.test(rd("picker.js")) && /userKeys/.test(rd("cosmetic.js")) && /picker\.js/.test(rd("popup.js")), "brak ręcznego ukrywania elementów (wersja 3.9)");
   return fails;

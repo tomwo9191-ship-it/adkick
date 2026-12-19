@@ -299,10 +299,33 @@ async function firstVisit(ext, sites, slow, port) {
       const v = await evalIn(c, s, "[...(window.__v||[])]").catch(() => []);
       console.log("pierwsza wizyta", slow ? "(proces w tle śpi)" : "", u, "przewinięto:", y, "tekst:", text, "reklamy:", v.length);
       for (const [k, a] of v) { console.log(`   ${a[0]}–${a[1]} ms ${a[2]}x${a[3]}@${a[4]} ${k.slice(0, 200)}`); if (/^(NAKŁADKA|GÓRA|SLOT)/.test(k)) fails.push(`${u}: reklama widoczna przy pierwszej wizycie ${a[0]}–${a[1]} ms (${k.slice(0, 60)})`); }
-      if (text > 1500 && y === 0) fails.push(`${u}: strona nie przewija się przy pierwszej wizycie (ukryta plansza zostawiła blokadę)`);
+      const at = await evalIn(c, s, "location.href").catch(() => u);
+      if (new URL(at).pathname !== new URL(u).pathname || new URL(at).hostname !== new URL(u).hostname) fails.push(`${u}: strona sama przeszła na ${at.slice(0, 90)} (wtyczka coś kliknęła?)`);
+      else if (text > 1500 && y === 0) fails.push(`${u}: strona nie przewija się przy pierwszej wizycie (ukryta plansza zostawiła blokadę)`);
       await c.send("Target.closeTarget", { targetId }).catch(() => {});
     }
+    if (!slow && sites === FIRST_SITES) fails.push(...(await articleTest(c)));
   } finally { c.close(); proc.kill(); }
+  return fails;
+}
+
+// Artykuły (3.11): na każdej poddomenie portali artykuł musi mieć widoczny nagłówek i treść – 3.10 pokazywała puste strony.
+const ARTICLE_SITES = ["https://kobieta.wp.pl/", "https://wiadomosci.wp.pl/", "https://tech.wp.pl/", "https://film.wp.pl/", "https://sportowefakty.wp.pl/", "https://www.money.pl/", "https://www.o2.pl/", "https://www.pudelek.pl/", "https://wiadomosci.onet.pl/", "https://wydarzenia.interia.pl/", "https://wiadomosci.gazeta.pl/"];
+async function articleTest(c) {
+  const fails = [];
+  for (const u of ARTICLE_SITES) {
+    try {
+      const p = await openPage(c, u, 1500);
+      const a = await evalIn(c, p.sessionId, `(()=>{const H=location.hostname.split('.').slice(-2).join('.');const l=[...document.querySelectorAll('a[href]')].filter(a=>a.hostname.endsWith(H)&&a.textContent.trim().length>30&&/\\d{6,}|\\/[a-z0-9]{6,8}$|nId/.test(a.pathname)&&!/\\/(wideo|video|quiz|galeria)/.test(a.pathname));return l.length?l[0].href:''})()`);
+      await p.done();
+      if (!a) { console.log("artykuł", u, "brak linku – pominięte"); continue; }
+      const q = await openPage(c, a, 4000);
+      const r = await evalIn(c, q.sessionId, "(()=>{const h=[...document.querySelectorAll('h1')],m=(e)=>{for(let x=e;x;x=x.parentElement)if(getComputedStyle(x).display==='none')return x.tagName+'.'+String(x.className).slice(0,50);return ''};return {h1:h.length,vis:h.filter(x=>x.getClientRects().length).length,hid:h[0]?m(h[0]):'',text:document.body.innerText.length}})()");
+      await q.done();
+      console.log("artykuł", a.slice(0, 90), JSON.stringify(r));
+      if (r.h1 && !r.vis) fails.push(`${a.slice(0, 90)}: artykuł ukryty (${r.hid})`);
+    } catch (e) { console.log("artykuł pominięty", u, e.message.slice(0, 80)); }
+  }
   return fails;
 }
 
